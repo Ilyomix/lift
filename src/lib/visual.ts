@@ -4,7 +4,7 @@ import { cutDaysNeeded, cutLossPct, CONSERVATIVE_CUT_PCT } from './energy'
 import { addDays, diffDays, todayISO } from './date'
 import { L } from './i18n'
 import { infoFor, type MuscleGroup } from './library'
-import { buildPeriods, CUT_WEEKS, GOAL_DATE, isValidGoal, MAINTENANCE, MAX_CUT_WEEKS, MIN_CUT_WEEKS, minResumeGoal, PERIODS, PLAN, planShape, PROGRAM_START, ROTATION } from './program'
+import { activeSheets, buildPeriods, CUT_WEEKS, GOAL_DATE, isValidGoal, MAINTENANCE, MAX_CUT_WEEKS, MIN_CUT_WEEKS, minResumeGoal, PERIODS, PLAN, planShape, PROGRAM_START, SHEET_TYPES } from './program'
 import { measureSeries, plannedWeightPath, weightStatus } from './stats'
 import type { AppState, ISODate, Look, Template, TemplateExercise, VisualGoal, WorkoutType, Zone } from './types'
 
@@ -287,7 +287,8 @@ export function earliestGoalFor(
  */
 export function tagPriorities(templates: Record<WorkoutType, Template>, zones: Zone[]): Record<WorkoutType, Template> {
   const out = { ...templates }
-  for (const type of ROTATION) {
+  // Every sheet of the program, so that changing the number of days finds its sessions tagged.
+  for (const type of SHEET_TYPES) {
     const tpl = templates[type]
     if (!tpl) continue
     const chosen = new Set(zonePicks(tpl, zones).map((x) => x.index))
@@ -336,7 +337,7 @@ function zonePicks(tpl: Template, zones: Zone[]): { zone: Zone; index: number }[
  */
 export function prioritySets(templates: Record<WorkoutType, Template>, zones: Zone[]): { type: WorkoutType; zone: Zone | null; name: string }[] {
   const out: { type: WorkoutType; zone: Zone | null; name: string }[] = []
-  for (const type of ROTATION) {
+  for (const type of activeSheets()) {
     const tpl = templates[type]
     if (!tpl) continue
     if (zones.length) for (const x of zonePicks(tpl, zones)) out.push({ type, zone: x.zone, name: tpl.exercises[x.index].name })

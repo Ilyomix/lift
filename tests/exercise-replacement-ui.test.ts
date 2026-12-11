@@ -46,9 +46,9 @@ function activeExercise(id: string, completed = false): WorkoutExercise {
 }
 
 function active(completed = false) {
-  state.templates.UPPER.exercises = [exercise('chest-press')]
+  state.templates.CHEST_5.exercises = [exercise('chest-press')]
   state.activeWorkout = {
-    id: 'ui-fixture', type: 'UPPER', date: '2026-10-03', startedAt: '2026-10-03T09:00:00Z',
+    id: 'ui-fixture', type: 'CHEST_5', date: '2026-10-03', startedAt: '2026-10-03T09:00:00Z',
     notes: '', timerEndAt: null, timer: null, exercises: [activeExercise('chest-press', completed)],
   }
 }
@@ -68,8 +68,8 @@ const scopeButton = (html: string, label: string) => buttons(html).find(button =
 test('planned exercise exposes replacements before opening any demo, with explicit FR/EN session and program scope', () => {
   for (const locale of ['fr', 'en'] as Lang[]) {
     setLang(locale)
-    state.templates.UPPER.exercises = [exercise('chest-press')]
-    const html = render({ kind: 'planned', type: 'UPPER', index: 0 })
+    state.templates.CHEST_5.exercises = [exercise('chest-press')]
+    const html = render({ kind: 'planned', type: 'CHEST_5', index: 0 })
     const replace = replacementButtons(html)
     assert.equal(state.activeWorkout, null)
     assert.ok(replace.length >= 5)
@@ -85,19 +85,19 @@ test('planned exercise exposes replacements before opening any demo, with explic
 })
 
 test('session preview renders the persisted one-session choice without changing the program sheet', () => {
-  state.templates.UPPER.exercises = [exercise('chest-press'), exercise('lat-pulldown')]
-  state.sessionReplacements = { UPPER: [{ index: 0, fromId: 'chest-press', exerciseId: 'db-bench-press' }] }
+  state.templates.CHEST_5.exercises = [exercise('chest-press'), exercise('lat-pulldown')]
+  state.sessionReplacements = { CHEST_5: [{ index: 0, fromId: 'chest-press', exerciseId: 'db-bench-press' }] }
   const before = structuredClone(state)
   const html = renderToStaticMarkup(createElement(SessionScreen))
   assert.ok(textOf(html).includes(LIBRARY['db-bench-press'].name))
   assert.ok(!textOf(html).includes(LIBRARY['chest-press'].name))
-  assert.ok(scopeButton(html, 'Start Upper'))
+  assert.ok(scopeButton(html, 'Start Chest &amp; triceps'))
   assert.deepEqual(state, before, 'rendering never persists a choice or consumes its draft')
 })
 
 test('program edit names its permanent scope and disables an alternative already in another slot', () => {
-  state.templates.UPPER.exercises = [exercise('chest-press'), exercise('db-bench-press')]
-  const html = render({ kind: 'template', type: 'UPPER', index: 0 })
+  state.templates.CHEST_5.exercises = [exercise('chest-press'), exercise('db-bench-press')]
+  const html = render({ kind: 'template', type: 'CHEST_5', index: 0 })
   assert.match(html, /For future workouts of this type\. Recorded workouts stay unchanged\./)
   assert.equal(scopeButton(html, 'This workout'), undefined)
   const duplicate = replacementButtons(html).find(button => button[1].includes(`Replace with ${LIBRARY['db-bench-press'].name}`))
@@ -107,31 +107,31 @@ test('program edit names its permanent scope and disables an alternative already
 })
 
 test('a one-session duplicate is detected against effective drafts rather than only the permanent sheet', () => {
-  state.templates.UPPER.exercises = [exercise('chest-press'), exercise('dips')]
-  state.sessionReplacements = { UPPER: [{ index: 1, fromId: 'dips', exerciseId: 'db-bench-press' }] }
-  const html = render({ kind: 'planned', type: 'UPPER', index: 0 })
+  state.templates.CHEST_5.exercises = [exercise('chest-press'), exercise('dips')]
+  state.sessionReplacements = { CHEST_5: [{ index: 1, fromId: 'dips', exerciseId: 'db-bench-press' }] }
+  const html = render({ kind: 'planned', type: 'CHEST_5', index: 0 })
   const duplicate = replacementButtons(html).find(button => button[1].includes(`Replace with ${LIBRARY['db-bench-press'].name}`))
   assert.ok(duplicate && disabled(duplicate[1]))
   assert.match(html, /Already in this workout/)
 })
 
 test('program replacement disables an alternative reserved by another slot’s one-session draft', () => {
-  state.templates.UPPER.exercises = [exercise('chest-press'), exercise('dips')]
-  state.sessionReplacements = { UPPER: [{ index: 1, fromId: 'dips', exerciseId: 'db-bench-press' }] }
-  const html = render({ kind: 'template', type: 'UPPER', index: 0 })
+  state.templates.CHEST_5.exercises = [exercise('chest-press'), exercise('dips')]
+  state.sessionReplacements = { CHEST_5: [{ index: 1, fromId: 'dips', exerciseId: 'db-bench-press' }] }
+  const html = render({ kind: 'template', type: 'CHEST_5', index: 0 })
   const duplicate = replacementButtons(html).find(button => button[1].includes(`Replace with ${LIBRARY['db-bench-press'].name}`))
   assert.ok(duplicate && disabled(duplicate[1]))
 })
 
 test('details without a slot distinguish repeated occurrences by workout type and position', () => {
-  state.templates.UPPER.exercises = [exercise('chest-press'), exercise('lat-pulldown'), exercise('chest-press')]
-  state.templates.PUSH.exercises = [exercise('chest-press')]
+  state.templates.CHEST_5.exercises = [exercise('chest-press'), exercise('lat-pulldown'), exercise('chest-press')]
+  state.templates.SHOULDERS_5.exercises = [exercise('chest-press')]
   const html = render()
   assert.match(html, /Workout to change/)
   const options = [...html.matchAll(/<option\b([^>]*)>([^<]*)<\/option>/g)]
-  assert.deepEqual(options.map(option => option[2]), ['Program · Upper · 01', 'Program · Upper · 03', 'Program · Push · 01'])
+  assert.deepEqual(options.map(option => option[2]), ['Program · Chest &amp; triceps · 01', 'Program · Chest &amp; triceps · 03', 'Program · Shoulders &amp; triceps · 01'])
   assert.equal(new Set(options.map(option => option[1].match(/value="([^"]+)"/)?.[1])).size, 3)
-  assert.equal((render({ kind: 'planned', type: 'UPPER', index: 2 }).match(/<select\b/g) ?? []).length, 0, 'an explicit slot does not get silently replaced by the first matching occurrence')
+  assert.equal((render({ kind: 'planned', type: 'CHEST_5', index: 2 }).match(/<select\b/g) ?? []).length, 0, 'an explicit slot does not get silently replaced by the first matching occurrence')
 })
 
 test('a historical exercise with no current occurrence remains browseable without a guessed mutation target', () => {

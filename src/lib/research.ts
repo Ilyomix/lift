@@ -407,7 +407,7 @@ export interface Principle {
 }
 
 export const VERDICT_FREQUENCY = {
-  get title() { return L('5 séances par semaine, est-ce optimal ?', 'Are 5 workouts a week optimal?') },
+  get title() { return L('Combien de séances par semaine ?', 'How many workouts a week?') },
   get answer() {
     return L(
       "Pas en soi. À volume égal, s'entraîner 1, 2 ou 3 fois par semaine donne une hypertrophie similaire. Ce qui compte : 10 à 20 séries difficiles par muscle et par semaine, près de l'échec.",
@@ -416,8 +416,8 @@ export const VERDICT_FREQUENCY = {
   },
   get keep() {
     return L(
-      "On garde 5 séances parce qu'elles permettent 2 passages par muscle et des séances de 60–65 min au lieu de séances interminables. Avec 4 ou 3 jours, la rotation reste la même et chaque séance peut prendre plus de séries pour garder le volume de la semaine (réglage « Séances allongées ») : c'est équivalent.",
-      'We keep 5 workouts because they hit each muscle twice with 60–65 min workouts instead of endless ones. With 4 or 3 days, the rotation stays the same and each workout can take more sets to keep the weekly volume (the “Longer workouts” setting): it’s equivalent.',
+      "Les séances suivent le programme prise de masse de Spartan Workout, qui a une version pour 3, 4 et 5 jours : choisis le nombre de jours que tu tiens, l'app prend la version qui va avec. Avec 1 ou 2 jours, c'est la version 3 jours, et chaque séance peut prendre plus de séries pour garder le volume de la semaine (réglage « Séances allongées »).",
+      'Workouts follow Spartan Workout’s mass-gain program, which has a version for 3, 4 and 5 days: choose how many days you can keep up, the app takes the matching version. With 1 or 2 days, it is the 3-day version, and each workout can take more sets to keep the weekly volume (the “Longer workouts” setting).',
     )
   },
   refs: ['pelland2025', 'schoenfeld2019', 'schoenfeld2016', 'ramosCampo2024'],
@@ -428,14 +428,14 @@ export const PRINCIPLES: Principle[] = [
     id: 'volume',
     title: 'Volume',
     get rule() { return L('10–20 séries difficiles par muscle et par semaine', '10–20 hard sets per muscle per week') },
-    get detail() { return L("Série directe = 1, série indirecte = 0,5 (comptage fractionnaire). Rendements décroissants, pas de plafond clair identifié. Le programme propose 10–14, puis davantage sur les muscles prioritaires. Ce repère n’est pas un minimum obligatoire pour chaque personne ; adapte les séries à ta récupération.", 'Direct set = 1, indirect set = 0.5 (fractional counting). Diminishing returns, no clear ceiling identified. The program proposes 10–14, then more on priority muscles. This reference is not a mandatory minimum for every person; adapt sets to recovery.') },
+    get detail() { return L("Série directe = 1, série indirecte = 0,5 (comptage fractionnaire). Rendements décroissants, pas de plafond clair identifié. Les séances Spartan Workout vont au-delà pour les pectoraux, le dos et les bras à 4 et 5 jours, et restent en dessous pour les mollets et les ischios : l’écran Programme montre où en est chaque muscle. Ce repère n’est pas un minimum obligatoire pour chaque personne ; adapte les séries à ta récupération.", 'Direct set = 1, indirect set = 0.5 (fractional counting). Diminishing returns, no clear ceiling identified. The Spartan Workout sessions go beyond it for chest, back and arms at 4 and 5 days, and stay below it for calves and hamstrings: the Program screen shows where each muscle stands. This reference is not a mandatory minimum for every person; adapt sets to recovery.') },
     level: 'fort',
     refs: ['schoenfeld2017vol', 'bazValle2022', 'pelland2025'],
   },
   {
     id: 'frequency',
     get title() { return L('Fréquence', 'Frequency') },
-    get rule() { return L('2 passages par muscle et par semaine, pour répartir le volume', 'Each muscle trained twice a week, to spread the volume') },
+    get rule() { return L('1 à 2 passages par muscle et par semaine, selon la version du programme', 'Each muscle trained once or twice a week, depending on the program version') },
     get detail() { return L("À volume égal, la fréquence a un effet négligeable sur l'hypertrophie. Elle sert à garder chaque série de haute qualité.", 'With equal volume, frequency has a negligible effect on hypertrophy. It helps keep every set high quality.') },
     level: 'fort',
     refs: ['schoenfeld2016', 'schoenfeld2019', 'pelland2025', 'ralston2018'],
@@ -443,19 +443,19 @@ export const PRINCIPLES: Principle[] = [
   {
     id: 'split',
     get title() { return L('Répartition des séances', 'Training split') },
-    get rule() { return L('Haut / Bas / Poussée / Tirage / Jambes', 'Upper / Lower / Push / Pull / Legs') },
-    get detail() { return L('Séances par groupe musculaire et séances pour tout le corps sont équivalentes à volume égal. Aucun essai ne teste cet hybride : son intérêt est logistique.', 'Split and full body are equivalent with equal volume. No trial tests this hybrid: its benefit is logistical.') },
+    get rule() { return L('Spartan Workout : poussée / tirage / jambes à 3 jours, groupes musculaires à 4 et 5 jours', 'Spartan Workout: push / pull / legs at 3 days, muscle groups at 4 and 5 days') },
+    get detail() { return L('Séances par groupe musculaire et séances pour tout le corps sont équivalentes à volume égal : le découpage est surtout une question pratique. Le full body du programme 1 jour reste disponible comme séance en plus.', 'Split and full body are equivalent with equal volume: the split is mostly a practical matter. The full body of the 1-day program stays available as an extra workout.') },
     level: 'fort',
     refs: ['ramosCampo2024'],
   },
   {
     id: 'days',
-    get title() { return L('Moins de 5 jours', 'Fewer than 5 days') },
+    get title() { return L('Moins de 3 jours', 'Fewer than 3 days') },
     get rule() { return L('Même volume par semaine, plus de séries par séance', 'Same weekly volume, more sets per workout') },
     get detail() {
       return L(
-        "Les gains suivent le nombre de séries par muscle et par semaine, pas le nombre de séances : la rotation ne change pas, les séances prennent plus de séries (×1,25 à 4 jours, ×1,67 à 3 jours). Avec une limite : passé environ 11 séries pour un muscle dans une séance, le gain n'est plus mesurable, d'après une prépublication pas encore relue par les pairs. Les séries ajoutées s'arrêtent là : à 3 jours la semaine tient environ 97 % du volume, à 2 jours environ 64 %, et 4 séries par muscle et par semaine sont le minimum conseillé. La charge monte sur les séries de la fiche, pas sur celles ajoutées. Pour raccourcir une séance : les supersets d'exercices opposés prennent environ un tiers de temps en moins pour une croissance comparable (d'après trois études de long terme seulement), avec un effort ressenti plus élevé et une récupération qui peut être plus longue.",
-        'Gains follow the number of sets per muscle per week, not the number of workouts: the rotation does not change, workouts take more sets (×1.25 at 4 days, ×1.67 at 3 days). With a limit: past about 11 sets for a muscle in one workout, the gain can no longer be measured, according to a preprint not yet peer-reviewed. Added sets stop there: at 3 days the week holds about 97% of the volume, at 2 days about 64%, and 4 sets per muscle per week are the recommended minimum. Loads go up on the sheet’s sets, not on the added ones. To shorten a workout: supersets of opposing exercises take about a third less time for similar growth (from only three long-term studies), with a higher perceived effort and a recovery that may take longer.',
+        "Les gains suivent le nombre de séries par muscle et par semaine, pas le nombre de séances : avec 1 ou 2 jours, la rotation du programme 3 jours continue et les séances prennent plus de séries (×1,5). Avec une limite : passé environ 11 séries pour un muscle dans une séance, le gain n'est plus mesurable, d'après une prépublication pas encore relue par les pairs. Les séries ajoutées s'arrêtent là : à 2 jours la semaine tient environ 76 % du volume, et 4 séries par muscle et par semaine sont le minimum conseillé. La charge monte sur les séries de la fiche, pas sur celles ajoutées. Pour raccourcir une séance : les supersets d'exercices opposés prennent environ un tiers de temps en moins pour une croissance comparable (d'après trois études de long terme seulement), avec un effort ressenti plus élevé et une récupération qui peut être plus longue.",
+        'Gains follow the number of sets per muscle per week, not the number of workouts: with 1 or 2 days, the 3-day program’s rotation carries on and workouts take more sets (×1.5). With a limit: past about 11 sets for a muscle in one workout, the gain can no longer be measured, according to a preprint not yet peer-reviewed. Added sets stop there: at 2 days the week holds about 76% of the volume, and 4 sets per muscle per week are the recommended minimum. Loads go up on the sheet’s sets, not on the added ones. To shorten a workout: supersets of opposing exercises take about a third less time for similar growth (from only three long-term studies), with a higher perceived effort and a recovery that may take longer.',
       )
     },
     level: 'modere',

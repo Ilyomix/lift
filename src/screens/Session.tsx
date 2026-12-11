@@ -16,7 +16,7 @@ import { alternativesFor } from '../lib/exerciseAlternatives'
 import { postponedFor, postponedReason, POSTPONED_REASONS, withPostponed } from '../lib/postponed'
 import { infoFor, LIBRARY } from '../lib/library'
 import { localizeGymName } from '../lib/localize'
-import { contextAt, daysFactor, GOAL_DATE, prescribeSession, projectSessions, PROGRAM_START, ROTATION, sessionMinutes, takesLest, templateSets, TYPE_META, WEEK_DAYS, weekShape } from '../lib/program'
+import { activeSheets, contextAt, daysFactor, GOAL_DATE, inRotation, nextInRotation, prescribeSession, projectSessions, PROGRAM_START, ROTATION, sessionMinutes, takesLest, templateSets, TYPE_META, WEEK_DAYS, weekShape } from '../lib/program'
 import { navigate } from '../lib/router'
 import { useStore } from '../lib/store'
 import {
@@ -37,7 +37,13 @@ import {
 
 // ───────────────────────── Entry ─────────────────────────
 
-const workoutIcons = { UPPER: Dumbbell, LOWER: Footprints, PUSH: ArrowUpRight, PULL: ArrowDownLeft, LEGS: PersonStanding }
+const workoutIcons: Record<WorkoutType, typeof Dumbbell> = {
+  PUSH: ArrowUpRight, PULL: ArrowDownLeft, LEGS: PersonStanding,
+  CHEST_4: ArrowUpRight, BACK_4: ArrowDownLeft, LEGS_4: PersonStanding, ARMS_4: Dumbbell,
+  CHEST_5: ArrowUpRight, BACK_5: ArrowDownLeft, SHOULDERS_5: ArrowUp, LEGS_5: PersonStanding, MIXED_5: Dumbbell,
+  FULL: HeartPulse,
+  UPPER: Dumbbell, LOWER: Footprints,
+}
 
 export function SessionScreen() {
   const active = useStore((s) => !!s.state.activeWorkout)
@@ -93,7 +99,7 @@ function SessionPreview() {
         sub={`${plural(exercises.length, L('exercice', 'exercise'), L('exercices', 'exercises'))} · ${plural(totalSets, L('série', 'set'), L('séries', 'sets'))} · ~${minutes} min`}
         right={<GymChip id={state.gymId} onClick={() => setGymOpen(true)} />}
       />
-      <Segmented label={L('Type de séance', 'Workout type')} value={type} onChange={value => { setType(value); setSheet(null) }} options={ROTATION.map((t) => {
+      <Segmented label={L('Type de séance', 'Workout type')} layout="scroll" value={type} onChange={value => { setType(value); setSheet(null) }} options={activeSheets().map((t) => {
         const Icon = workoutIcons[t]
         return { value: t, label: TYPE_META[t].label, icon: <Icon size={16} aria-hidden /> }
       })} />
@@ -111,7 +117,9 @@ function SessionPreview() {
           )}
         </p>
       )}
-      {!isNext && <p className="mt-2 text-[13px] text-muted">{L(`La rotation reprendra après cette séance : ${TYPE_META[type].label} → ${TYPE_META[ROTATION[(ROTATION.indexOf(type) + 1) % 5]].label}.`, `The rotation resumes after this workout: ${TYPE_META[type].label} → ${TYPE_META[ROTATION[(ROTATION.indexOf(type) + 1) % 5]].label}.`)}</p>}
+      {!isNext && (ROTATION.includes(type)
+        ? <p className="mt-2 text-[13px] text-muted">{L(`La rotation reprendra après cette séance : ${TYPE_META[type].label} → ${TYPE_META[nextInRotation(type)].label}.`, `The rotation resumes after this workout: ${TYPE_META[type].label} → ${TYPE_META[nextInRotation(type)].label}.`)}</p>
+        : <p className="mt-2 text-[13px] text-muted">{L(`Séance en plus : la rotation ne bouge pas, ${TYPE_META[inRotation(state.nextWorkoutType)].label} reste la prochaine.`, `Extra workout: the rotation stays put, ${TYPE_META[inRotation(state.nextWorkoutType)].label} is still next.`)}</p>)}
 
       <ol className="mt-5 divide-y divide-line rounded-[12px] border border-line bg-surface">
         {exercises.map((e, i) => {

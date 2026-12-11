@@ -10,13 +10,13 @@ const TODAY = '2026-10-07'
 const SUNDAY = '2026-10-11'
 const END = '2026-12-23'
 const finished = (date: string, id = date): Workout => ({
-  id, sessionNumber: 1, type: 'UPPER', date, startedAt: `${date}T10:00:00`,
+  id, sessionNumber: 1, type: 'CHEST_5', date, startedAt: `${date}T10:00:00`,
   completedAt: `${date}T11:00:00`, notes: '', exercises: [],
 })
 const active = (date = TODAY, id = 'active'): ActiveWorkout => ({
-  id, type: 'PUSH', date, startedAt: `${date}T10:00:00`, notes: '', exercises: [], timer: null, timerEndAt: null,
+  id, type: 'SHOULDERS_5', date, startedAt: `${date}T10:00:00`, notes: '', exercises: [], timer: null, timerEndAt: null,
 })
-const threeDays = (): AppState => ({ ...defaultState(), workouts: [finished(MONDAY), finished('2026-10-06'), finished(TODAY)], nextWorkoutType: 'PULL' })
+const threeDays = (): AppState => ({ ...defaultState(), workouts: [finished(MONDAY), finished('2026-10-06'), finished(TODAY)], nextWorkoutType: 'LEGS_5' })
 
 beforeEach(() => configurePlan(END, null, null, null, { start: '2026-09-28', foundation: null }))
 afterEach(() => configurePlan(DEFAULT_GOAL))
@@ -54,7 +54,7 @@ test('an extra workout offers recovery without changing the saved calendar until
   assert.deepEqual(accepted.adaptedRest, [])
   assert.equal(accepted.customized, true)
   assert.equal(isRestDay(state, '2026-10-08', TODAY), true)
-  assert.deepEqual(projectSessions(state, SUNDAY, TODAY).map((x) => `${x.date}:${x.type}`), ['2026-10-09:PULL', '2026-10-10:LEGS'])
+  assert.deepEqual(projectSessions(state, SUNDAY, TODAY).map((x) => `${x.date}:${x.type}`), ['2026-10-09:LEGS_5', '2026-10-10:MIXED_5'])
   assert.equal(state.nextWorkoutType, before.nextWorkoutType)
   assert.deepEqual(state.workouts, before.workouts)
   assert.deepEqual(state.schedule, before.schedule)
@@ -79,12 +79,12 @@ test('active workouts count once, and reopening history does not advance the rot
   state.activeWorkout = active()
   const week = weekSchedule(state, TODAY, TODAY)
   assert.deepEqual([week.completed, week.active, week.suggested.length], [2, 1, 2])
-  assert.equal(projectSessions(state, SUNDAY, TODAY)[0].type, 'PULL')
+  assert.equal(projectSessions(state, SUNDAY, TODAY)[0].type, 'LEGS_5')
   state.workouts.push(finished(TODAY, 'active'))
   assert.equal(weekSchedule(state, TODAY, TODAY).active, 0, 'same id in history is not another session')
   state.activeWorkout.reopened = { completedAt: `${TODAY}T11:00:00` }
-  state.nextWorkoutType = 'LEGS'
-  assert.equal(projectSessions(state, SUNDAY, TODAY)[0].type, 'LEGS', 'editing a past session does not consume the next type')
+  state.nextWorkoutType = 'MIXED_5'
+  assert.equal(projectSessions(state, SUNDAY, TODAY)[0].type, 'MIXED_5', 'editing a past session does not consume the next type')
 })
 
 test('two real workouts on one day consume two sessions, while duplicated ids count once', () => {

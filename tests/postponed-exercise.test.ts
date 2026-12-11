@@ -20,7 +20,7 @@ const originalLanguage = lang()
 const actions = () => useStore.getState()
 const state = () => actions().state
 const active = () => state().activeWorkout!
-const ROW = 'low-cable-row' // UPPER only: no twin sheet to follow it.
+const ROW = 'low-cable-row' // BACK_5 only: no twin sheet to follow it.
 const rowIndex = () => active().exercises.findIndex(e => e.exerciseId === ROW)
 
 beforeEach(() => {
@@ -39,7 +39,7 @@ afterEach(async () => {
 })
 
 test('a taken machine moves the exercise to the next workout of any type, which takes it at its end', () => {
-  actions().startSession('UPPER')
+  actions().startSession('BACK_5')
   const upper = active().id
   const index = rowIndex()
   assert.ok(index >= 0)
@@ -49,7 +49,7 @@ test('a taken machine moves the exercise to the next workout of any type, which 
   assert.equal(moved.skipped, true)
   assert.equal(moved.skipReason, 'Moved to next workout')
   assert.notEqual(active().activeExerciseIndex, index, 'the workout goes on with another exercise')
-  assert.deepEqual(state().postponed!.map(item => [item.exercise.exerciseId, item.fromType, item.fromWorkoutId]), [[ROW, 'UPPER', upper]])
+  assert.deepEqual(state().postponed!.map(item => [item.exercise.exerciseId, item.fromType, item.fromWorkoutId]), [[ROW, 'BACK_5', upper]])
   assert.equal(state().postponed![0].exercise.supersetWithNext, undefined)
   assert.equal('sets' in state().postponed![0].exercise, false, 'the move keeps the plan, not the logged sets')
 
@@ -63,31 +63,31 @@ test('a taken machine moves the exercise to the next workout of any type, which 
   assert.ok(actions().finishSession())
   assert.equal(state().postponed?.length, 1, 'the move waits for the next workout')
 
-  actions().startSession('LOWER')
+  actions().startSession('SHOULDERS_5')
   const last = active().exercises.at(-1)!
   assert.equal(last.exerciseId, ROW)
-  assert.deepEqual(last.postponedFrom, { type: 'UPPER', date: todayISO() })
+  assert.deepEqual(last.postponedFrom, { type: 'BACK_5', date: todayISO() })
   assert.ok(last.sets.length > 0 && last.prescription)
-  assert.equal(active().exercises.length, state().templates.LOWER.exercises.length + 1)
+  assert.equal(active().exercises.length, state().templates.SHOULDERS_5.exercises.length + 1)
   // Discarding the workout that took it in leaves the move waiting.
   actions().discardSession()
   assert.equal(state().postponed?.length, 1)
 
-  actions().startSession('LOWER')
+  actions().startSession('SHOULDERS_5')
   assert.equal(active().exercises.at(-1)!.exerciseId, ROW)
   assert.ok(actions().finishSession())
   assert.equal(state().postponed, undefined, 'the move is used up once the next workout is finished')
-  actions().startSession('PUSH')
+  actions().startSession('LEGS_5')
   assert.ok(!active().exercises.some(e => e.exerciseId === ROW))
 })
 
 test('a workout discarded or deleted takes its moves with it; logged sets and corrections cannot move', () => {
-  actions().startSession('UPPER')
+  actions().startSession('BACK_5')
   assert.equal(actions().postponeExercise(rowIndex()), true)
   actions().discardSession()
   assert.equal(state().postponed, undefined)
 
-  actions().startSession('UPPER')
+  actions().startSession('BACK_5')
   const index = rowIndex()
   actions().completeSet(0, 0, { weight: 50, reps: 10 })
   assert.equal(actions().postponeExercise(0), false, 'sets already logged stay with this workout')
@@ -97,7 +97,7 @@ test('a workout discarded or deleted takes its moves with it; logged sets and co
   actions().deleteWorkout(id)
   assert.equal(state().postponed, undefined)
 
-  actions().startSession('UPPER')
+  actions().startSession('BACK_5')
   actions().completeSet(0, 0, { weight: 50, reps: 10 })
   const finished = actions().finishSession()!
   assert.equal(actions().reopenWorkout(finished), true)
@@ -108,40 +108,40 @@ test('a workout discarded or deleted takes its moves with it; logged sets and co
 test('moves wait a week at most, once per exercise, and never double an exercise already planned', () => {
   const s = defaultState()
   const today = '2026-10-12'
-  const row = s.templates.UPPER.exercises.find(e => e.exerciseId === ROW)!
-  const curl = s.templates.LOWER.exercises.find(e => e.exerciseId === 'leg-curl')!
+  const row = s.templates.BACK_5.exercises.find(e => e.exerciseId === ROW)!
+  const pushdown = s.templates.SHOULDERS_5.exercises.find(e => e.exerciseId === 'triceps-rope')!
   s.postponed = [
-    { exercise: row, fromType: 'UPPER', fromDate: today, fromWorkoutId: 'a' },
-    { exercise: curl, fromType: 'LOWER', fromDate: today, fromWorkoutId: 'b' },
+    { exercise: row, fromType: 'BACK_5', fromDate: today, fromWorkoutId: 'a' },
+    { exercise: pushdown, fromType: 'SHOULDERS_5', fromDate: today, fromWorkoutId: 'b' },
   ]
-  assert.deepEqual(postponedFor(s, today, s.templates.LEGS.exercises).map(c => c.exercise.exerciseId), [ROW], 'LEGS already holds the leg curl')
-  assert.deepEqual(postponedFor(s, addDays(today, POSTPONE_DAYS), []).map(c => c.exercise.exerciseId), [ROW, 'leg-curl'])
+  assert.deepEqual(postponedFor(s, today, s.templates.MIXED_5.exercises).map(c => c.exercise.exerciseId), [ROW], 'MIXED_5 already holds the rope pushdown')
+  assert.deepEqual(postponedFor(s, addDays(today, POSTPONE_DAYS), []).map(c => c.exercise.exerciseId), [ROW, 'triceps-rope'])
   assert.deepEqual(postponedFor(s, addDays(today, POSTPONE_DAYS + 1), []), [])
-  assert.deepEqual(postponedFor(s, today, [], 'a').map(c => c.exercise.exerciseId), ['leg-curl'], 'a workout never takes its own moves')
+  assert.deepEqual(postponedFor(s, today, [], 'a').map(c => c.exercise.exerciseId), ['triceps-rope'], 'a workout never takes its own moves')
   // The sheet as it stands now wins over the day's copy.
-  s.templates.UPPER.exercises = s.templates.UPPER.exercises.map(e => e.exerciseId === ROW ? { ...e, target: { ...e.target, weight: 60 } } : e)
+  s.templates.BACK_5.exercises = s.templates.BACK_5.exercises.map(e => e.exerciseId === ROW ? { ...e, target: { ...e.target, weight: 60 } } : e)
   assert.equal(postponedFor(s, today)[0].exercise.target.weight, 60)
 })
 
 test('a carried exercise moves the load of its own sheet, not the one of the workout it was done in', () => {
   const date = '2026-10-13'
   const before = defaultState()
-  before.templates.UPPER.exercises = before.templates.UPPER.exercises.map(e => e.exerciseId === ROW ? { ...e, target: { ...e.target, weight: 50 } } : e)
-  const sheet = before.templates.UPPER.exercises.find(e => e.exerciseId === ROW)!
+  before.templates.BACK_5.exercises = before.templates.BACK_5.exercises.map(e => e.exerciseId === ROW ? { ...e, target: { ...e.target, weight: 50 } } : e)
+  const sheet = before.templates.BACK_5.exercises.find(e => e.exerciseId === ROW)!
   const carried = (postponedFrom?: WorkoutExercise['postponedFrom']): WorkoutExercise => ({
     ...sheet, notes: '', skipped: false, validated: false, comparison: null, ...(postponedFrom ? { postponedFrom } : {}),
     prescription: { ...sheet.target, rir: '2', weight: 50, loadFactor: 1, notes: [] },
     sets: Array.from({ length: sheet.target.sets }, () => ({ weight: 50, reps: 12, cleanReps: 12, rir: 2, flags: [], note: '', completed: true })),
   })
   const workout = (exercise: WorkoutExercise): ActiveWorkout => ({
-    id: 'lower', type: 'LOWER', date, startedAt: `${date}T10:00:00Z`, notes: '', timer: null, timerEndAt: null, exercises: [exercise],
+    id: 'lower', type: 'SHOULDERS_5', date, startedAt: `${date}T10:00:00Z`, notes: '', timer: null, timerEndAt: null, exercises: [exercise],
   })
-  const done = finishedState({ ...before, activeWorkout: workout(carried({ type: 'UPPER', date: '2026-10-12' })) }, `${date}T11:00:00Z`, date)!
+  const done = finishedState({ ...before, activeWorkout: workout(carried({ type: 'BACK_5', date: '2026-10-12' })) }, `${date}T11:00:00Z`, date)!
   const change = done.result.changes.find(c => c.exerciseId === ROW)!
-  assert.equal(change.type, 'UPPER')
-  assert.equal(done.state.templates.UPPER.exercises.find(e => e.exerciseId === ROW)!.target.weight, 52.5)
-  assert.deepEqual(done.state.templates.LOWER, before.templates.LOWER)
-  assert.equal(done.state.nextWorkoutType, 'PUSH', 'the rotation follows the workout done')
+  assert.equal(change.type, 'BACK_5')
+  assert.equal(done.state.templates.BACK_5.exercises.find(e => e.exerciseId === ROW)!.target.weight, 52.5)
+  assert.deepEqual(done.state.templates.SHOULDERS_5, before.templates.SHOULDERS_5)
+  assert.equal(done.state.nextWorkoutType, 'LEGS_5', 'the rotation follows the workout done')
   // The same sets without the move: the exercise is no sheet's, nothing moves.
   const loose = finishedState({ ...before, activeWorkout: workout(carried()) }, `${date}T11:00:00Z`, date)!
   assert.deepEqual(loose.result.changes, [])
@@ -158,7 +158,7 @@ test('doing it later skips to the next exercise outside its superset, and comes 
   assert.equal(deferredFocus(w([exercise('a', true), exercise('b', true, true), exercise('c', true), exercise('d', false)]), 2), 0)
   assert.equal(deferredFocus(w([exercise('a', false), exercise('b', true), exercise('c', false)]), 1), -1)
 
-  actions().startSession('UPPER')
+  actions().startSession('BACK_5')
   const index = rowIndex()
   actions().focusExercise(index)
   const next = actions().deferExercise(index)
@@ -175,8 +175,8 @@ test('doing it later skips to the next exercise outside its superset, and comes 
 })
 
 test('backups keep well-formed moves only, one per exercise', () => {
-  const row = JSON.parse(JSON.stringify(defaultState().templates.UPPER.exercises.find(e => e.exerciseId === ROW)!))
-  const good: PostponedExercise = { exercise: row, fromType: 'UPPER', fromDate: '2026-10-12', fromWorkoutId: 'w1' }
+  const row = JSON.parse(JSON.stringify(defaultState().templates.BACK_5.exercises.find(e => e.exerciseId === ROW)!))
+  const good: PostponedExercise = { exercise: row, fromType: 'BACK_5', fromDate: '2026-10-12', fromWorkoutId: 'w1' }
   const later = { ...good, fromDate: '2026-10-13', fromWorkoutId: 'w2' }
   const kept = normalizePostponed([null, 'x', { ...good, fromType: 'ARMS' }, { ...good, fromDate: '12/10/2026' }, { ...good, exercise: { ...row, target: { ...row.target, sets: 0 } } }, good, later])
   assert.deepEqual(kept, [later])
@@ -200,7 +200,7 @@ function render() {
 }
 
 test('the machine-taken shortcut is offered at the gym in both languages, not at home or in a correction', () => {
-  actions().startSession('UPPER')
+  actions().startSession('CHEST_5')
   const name = active().exercises[0].name
   assert.ok(buttons(render()).some(button => button.name === `Machine taken? Options for ${name}` && /aria-haspopup="dialog"/.test(button.attributes)))
   setLang('fr')
@@ -213,14 +213,14 @@ test('the machine-taken shortcut is offered at the gym in both languages, not at
 })
 
 test('the next workout preview lists a moved exercise at its end, with a way to leave it out', () => {
-  actions().startSession('UPPER')
+  actions().startSession('BACK_5')
   const name = active().exercises[rowIndex()].name
   actions().postponeExercise(rowIndex())
   actions().finishSession()
   const html = render()
   const text = textOf(html)
   assert.ok(text.includes(name))
-  assert.match(text, /Moved from Upper/)
+  assert.match(text, /Moved from Back &amp; biceps/)
   const drop = buttons(html).find(button => button.name === `Don’t add ${name} to this workout`)
   assert.ok(drop)
   assert.match(text, /Moved exercises join the end of your next workout/)

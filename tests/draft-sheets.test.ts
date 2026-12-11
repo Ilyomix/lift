@@ -201,7 +201,7 @@ test('exercise video errors remain dirty; saving or approved discard clears only
 test('replacement checks abandonment before mutation and stays open if replacement is refused', async () => {
   let allowed = false, prompts = 0, closes = 0
   const before = useStore.getState().state
-  const render = mount(ExerciseAlternatives, () => ({ exerciseId: 'chest-press', replacement: { kind: 'template' as const, type: 'UPPER' as const, index: 0 }, onReplaced: () => closes++, beforeReplace: async () => { prompts++; return allowed } }))
+  const render = mount(ExerciseAlternatives, () => ({ exerciseId: 'chest-press', replacement: { kind: 'template' as const, type: 'CHEST_5' as const, index: 0 }, onReplaced: () => closes++, beforeReplace: async () => { prompts++; return allowed } }))
   const replace = () => find(render(), e => e.type === Button && !e.props.disabled && e.props['aria-label']?.startsWith('Remplacer par'))!
   await click(replace())
   assert.equal(prompts, 1); assert.equal(closes, 0); assert.equal(useStore.getState().state, before)
@@ -216,7 +216,7 @@ test('replacement waits for the Lift confirmation before changing the exercise a
   let changes = 0, closes = 0
   const permission = new Promise<boolean>(done => { resolve = done })
   useStore.setState({ replaceTemplateExercise: () => { changes++; return true } })
-  const render = mount(ExerciseAlternatives, () => ({ exerciseId: 'chest-press', replacement: { kind: 'template' as const, type: 'UPPER' as const, index: 0 }, onReplaced: () => closes++, beforeReplace: () => permission }))
+  const render = mount(ExerciseAlternatives, () => ({ exerciseId: 'chest-press', replacement: { kind: 'template' as const, type: 'CHEST_5' as const, index: 0 }, onReplaced: () => closes++, beforeReplace: () => permission }))
   const replace = find(render(), e => e.type === Button && !e.props.disabled && e.props['aria-label']?.startsWith('Remplacer par'))!
   const saving = click(replace)
   await Promise.resolve()
@@ -227,7 +227,7 @@ test('replacement waits for the Lift confirmation before changing the exercise a
 })
 
 test('template draft removal uses the Sheet confirmation instead of silently discarding edits', async () => {
-  const renderEditor = mount(TemplateEditor, () => ({ type: 'UPPER' as const }))
+  const renderEditor = mount(TemplateEditor, () => ({ type: 'CHEST_5' as const }))
   find(renderEditor(), e => e.type === SortableExerciseList)!.props.onEdit(0)
   const child = find(renderEditor(), e => typeof e.type === 'function' && e.type.name === 'EditSheet')!
   const render = mount(child.type as (props: any) => ReactNode, () => child.props)

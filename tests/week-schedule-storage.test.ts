@@ -13,7 +13,7 @@ const WEEK = '2026-10-05'
 const END = '2027-07-31'
 const state = () => useStore.getState().state
 const actions = () => useStore.getState()
-const workout = (id: string, date: string): Workout => ({ id, date, type: 'UPPER', sessionNumber: 1, startedAt: `${date}T10:00:00Z`, completedAt: `${date}T11:00:00Z`, exercises: [], notes: '' })
+const workout = (id: string, date: string): Workout => ({ id, date, type: 'CHEST_5', sessionNumber: 1, startedAt: `${date}T10:00:00Z`, completedAt: `${date}T11:00:00Z`, exercises: [], notes: '' })
 
 beforeEach(t => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(`${TODAY}T12:00:00Z`) })
@@ -24,7 +24,7 @@ afterEach(async () => { await actions().flush(); configurePlan(DEFAULT_GOAL) })
 
 test('one-week choices survive backup, count same-day workouts separately and preserve all training data', () => {
   const completed = [workout('first', WEEK), workout('second', WEEK)]
-  const active: ActiveWorkout = { id: 'active', date: TODAY, type: 'LOWER', startedAt: `${TODAY}T12:00:00Z`, exercises: [], notes: '', timer: null, timerEndAt: null }
+  const active: ActiveWorkout = { id: 'active', date: TODAY, type: 'BACK_5', startedAt: `${TODAY}T12:00:00Z`, exercises: [], notes: '', timer: null, timerEndAt: null }
   useStore.setState({ state: { ...state(), workouts: completed, activeWorkout: active } })
   const before = state()
   assert.equal(actions().setWeekSchedule(WEEK, [5, 4, 5]), true)
@@ -57,7 +57,7 @@ test('future empty weeks and resets are explicit and scoped to one week', () => 
 
 test('restoring usual days removes moved rest in every view and backup without rewriting the completed rest-day workout', () => {
   const completed = [workout('monday', WEEK), workout('tuesday', '2026-10-06'), workout('rest-day', TODAY)]
-  useStore.setState({ state: { ...state(), workouts: completed, nextWorkoutType: 'LOWER' } })
+  useStore.setState({ state: { ...state(), workouts: completed, nextWorkoutType: 'BACK_5' } })
   configurePlan(END, null, null, null, { start: '2026-09-28', foundation: null })
   const baseline = structuredClone(state())
   const expected = projectSessions(state(), '2026-10-11', TODAY)
@@ -76,7 +76,7 @@ test('restoring usual days removes moved rest in every view and backup without r
     assert.equal(summary.target, 5)
     assert.deepEqual(summary.planned, ['2026-10-08', '2026-10-09', '2026-10-10'])
     assert.deepEqual(summary.adaptedRest, ['2026-10-08'], 'a recovery suggestion is not the saved schedule')
-    assert.equal(planned[0].type, 'LOWER', 'resetting weekdays never rewinds the workout rotation')
+    assert.equal(planned[0].type, 'BACK_5', 'resetting weekdays never rewinds the workout rotation')
     const calendar = calendarMonth(current, '2026-10', planned, TODAY).flatMap(week => week.cells)
     const home = weekStrip(current, planned, pauseDays(current, TODAY), TODAY)
     for (const view of [calendar, home]) {
@@ -92,19 +92,19 @@ test('restoring usual days removes moved rest in every view and backup without r
 
 test('restoring usual days preserves an active rest-day workout, and discarding it restores rest without a ghost slot', () => {
   const completed = [workout('monday', WEEK), workout('tuesday', '2026-10-06')]
-  useStore.setState({ state: { ...state(), workouts: completed, nextWorkoutType: 'LOWER' } })
+  useStore.setState({ state: { ...state(), workouts: completed, nextWorkoutType: 'BACK_5' } })
   configurePlan(END, null, null, null, { start: '2026-09-28', foundation: null })
   const baseline = structuredClone(state())
-  actions().startSession('LOWER')
+  actions().startSession('BACK_5')
   const active = state().activeWorkout!
   assert.equal(actions().setWeekSchedule(WEEK, [5, 6]), true)
   assert.equal(actions().setWeekSchedule(WEEK, null), true)
   assert.equal(state().activeWorkout, active)
   assert.equal(state().workouts, completed)
-  assert.equal(state().nextWorkoutType, 'LOWER')
+  assert.equal(state().nextWorkoutType, 'BACK_5')
   assert.equal(isRestDay(state(), TODAY, TODAY), false)
   assert.equal(isRestDay(state(), '2026-10-08', TODAY), false)
-  assert.equal(projectSessions(state(), '2026-10-11', TODAY)[0].type, 'PUSH', 'the active workout still occupies its place in the rotation')
+  assert.equal(projectSessions(state(), '2026-10-11', TODAY)[0].type, 'SHOULDERS_5', 'the active workout still occupies its place in the rotation')
   const restored = parseBackup(JSON.stringify(makeBackup(state(), []))).state
   assert.equal(restored.weekSchedules, undefined)
   assert.equal(restored.activeWorkout?.id, active.id)
@@ -113,7 +113,7 @@ test('restoring usual days preserves an active rest-day workout, and discarding 
   actions().discardSession()
   assert.deepEqual(state(), baseline)
   assert.equal(isRestDay(state(), TODAY, TODAY), true)
-  assert.equal(projectSessions(state(), '2026-10-11', TODAY)[0].type, 'LOWER')
+  assert.equal(projectSessions(state(), '2026-10-11', TODAY)[0].type, 'BACK_5')
 })
 
 test('a reopened workout is counted once and invalid or retroactive edits leave state untouched', () => {
@@ -200,7 +200,7 @@ test('finishing on rest offers a choice without changing the week until that cho
   const completed = [workout('monday', WEEK), { ...workout('tuesday', '2026-10-06'), sessionNumber: 2 }]
   useStore.setState({ state: { ...state(), workouts: completed } })
   configurePlan(END, null, null, null, { start: '2026-09-28', foundation: null })
-  actions().startSession('UPPER')
+  actions().startSession('CHEST_5')
   const active = state().activeWorkout!
   const exercise = active.exercises[0]
   useStore.setState({ state: { ...state(), activeWorkout: { ...active, exercises: [{ ...exercise, sets: [{ ...exercise.sets[0], weight: 20, reps: 8, cleanReps: 8, completed: true }] }] } } })
@@ -217,7 +217,7 @@ test('finishing on rest offers a choice without changing the week until that cho
   assert.equal(state().settings, settings)
   assert.equal(isRestDay(state(), '2026-10-08', TODAY), true)
   assert.deepEqual(projectSessions(state(), '2026-10-11', TODAY).map(({ date, type }) => ({ date, type })), [
-    { date: '2026-10-09', type: 'LOWER' }, { date: '2026-10-10', type: 'PUSH' },
+    { date: '2026-10-09', type: 'BACK_5' }, { date: '2026-10-10', type: 'SHOULDERS_5' },
   ])
   assert.equal(actions().reopenWorkout(id), true)
   assert.equal(actions().finishSession(), id)

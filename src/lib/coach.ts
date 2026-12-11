@@ -5,7 +5,7 @@ import { fmtDate, todayISO } from './date'
 import { fmtLoad, fmtNum, plural } from './format'
 import { gymName, gymOf, isGymBound } from './gyms'
 import { L } from './i18n'
-import { contextAt, daysFactor, GOAL_DATE, loadStep, MAINTENANCE, nextTargetText, PLAN_DAYS, SESSION_MUSCLE_CAP, sessionPlan, sharePhrase, templateSets, TYPE_META, WEEK_DAYS, weekShape } from './program'
+import { activeSheets, contextAt, daysFactor, GOAL_DATE, loadStep, MAINTENANCE, nextTargetText, PLAN_DAYS, ROTATION, SESSION_MUSCLE_CAP, sessionPlan, sharePhrase, templateSets, TYPE_META, WEEK_DAYS, weekShape } from './program'
 import { workoutsBefore } from './comparability'
 import { changesOf, doneSets, exerciseHistory, knownLoads, loadOutcome, setsSummary } from './training'
 import { weightStatus } from './stats'
@@ -62,7 +62,7 @@ const schema = () => `{
   "changes": [
     { "template": "PUSH", "exerciseId": "incline-db-press", "target": { "weight": 22, "sets": 3, "minReps": 6, "maxReps": 10, "restSeconds": 150, "rir": "1–2" }, "nextTarget": "${L('Consigne courte pour la prochaine séance', 'Short cue for the next workout')}" },
     { "template": "PUSH", "exerciseId": "cable-fly", "action": "add", "name": "${L('Écarté poulie', 'Cable fly')}", "muscle": "${L('Pectoraux', 'Chest')}", "unit": "kg", "target": { "weight": 15, "sets": 3, "minReps": 10, "maxReps": 15, "restSeconds": 90, "rir": "0–1" } },
-    { "template": "UPPER", "exerciseId": "dips", "action": "remove" }
+    { "template": "CHEST_5", "exerciseId": "dips", "action": "remove" }
   ],
   "nutritionTargets": { "calories": 2300 }
 }`
@@ -70,17 +70,21 @@ const schema = () => `{
 /** `share`: the part of the plan's weekly volume the week holds, with the user's sheets and training days. */
 const rules = (share: number) =>
   [
-    L('Règles du programme (rapport de recherche) :', 'Program rules (research report):'),
-    L('- 10–20 séries difficiles par muscle et par semaine (comptage fractionnaire), 2 passages par muscle.', '- 10–20 hard sets per muscle per week (fractional counting), each muscle trained twice a week.'),
+    L('Règles du programme :', 'Program rules:'),
+    L(
+      `- Séances : programme prise de masse en salle de Spartan Workout, version ${PLAN_DAYS} jours (${ROTATION.map((t) => TYPE_META[t].label).join(', ')}), plus un full body possible hors rotation. Garde ses exercices ; propose une alternative seulement pour une raison précise (douleur, matériel, stagnation).`,
+      `- Workouts: Spartan Workout’s gym mass-gain program, ${PLAN_DAYS}-day version (${ROTATION.map((t) => TYPE_META[t].label).join(', ')}), plus an optional full body outside the rotation. Keep its exercises; suggest an alternative only for a clear reason (pain, equipment, plateau).`,
+    ),
+    L('- Repère : 10–20 séries difficiles par muscle et par semaine (comptage fractionnaire).', '- Benchmark: 10–20 hard sets per muscle per week (fractional counting).'),
     ...(WEEK_DAYS < PLAN_DAYS
       ? [daysFactor() > 1
           ? L(
-              `- Je m’entraîne ${plural(WEEK_DAYS, 'jour', 'jours')} par semaine : la rotation des 5 séances continue et l’app ajoute des séries en séance (×${fmtNum(daysFactor(), 2)} sur l’ensemble, au plus ${SESSION_MUSCLE_CAP} séries par muscle et par séance) : la semaine tient ${sharePhrase(share)}. Dans ta réponse JSON, « sets » est le nombre de séries de la fiche, avant cet ajout.`,
-              `- I train ${plural(WEEK_DAYS, 'day', 'days')} a week: the 5-workout rotation continues and the app adds sets in each workout (×${fmtNum(daysFactor(), 2)} overall, ${SESSION_MUSCLE_CAP} sets per muscle per workout at most): the week holds ${sharePhrase(share)}. In your JSON answer, "sets" is the sheet’s number of sets, before that addition.`,
+              `- Je m’entraîne ${plural(WEEK_DAYS, 'jour', 'jours')} par semaine : la rotation des ${PLAN_DAYS} séances continue et l’app ajoute des séries en séance (×${fmtNum(daysFactor(), 2)} sur l’ensemble, au plus ${SESSION_MUSCLE_CAP} séries par muscle et par séance) : la semaine tient ${sharePhrase(share)}. Dans ta réponse JSON, « sets » est le nombre de séries de la fiche, avant cet ajout.`,
+              `- I train ${plural(WEEK_DAYS, 'day', 'days')} a week: the ${PLAN_DAYS}-workout rotation continues and the app adds sets in each workout (×${fmtNum(daysFactor(), 2)} overall, ${SESSION_MUSCLE_CAP} sets per muscle per workout at most): the week holds ${sharePhrase(share)}. In your JSON answer, "sets" is the sheet’s number of sets, before that addition.`,
             )
           : L(
-              `- Je m’entraîne ${plural(WEEK_DAYS, 'jour', 'jours')} par semaine avec les séances de base : la rotation des 5 séances s’étale, la semaine tient ${sharePhrase(share)}.`,
-              `- I train ${plural(WEEK_DAYS, 'day', 'days')} a week with the base workouts: the 5-workout rotation spreads out, the week holds ${sharePhrase(share)}.`,
+              `- Je m’entraîne ${plural(WEEK_DAYS, 'jour', 'jours')} par semaine avec les séances de base : la rotation des ${PLAN_DAYS} séances s’étale, la semaine tient ${sharePhrase(share)}.`,
+              `- I train ${plural(WEEK_DAYS, 'day', 'days')} a week with the base workouts: the ${PLAN_DAYS}-workout rotation spreads out, the week holds ${sharePhrase(share)}.`,
             )]
       : []),
     L('- Répétitions en réserve : semaine 1 du bloc 3, semaine 2 : 2, puis celles de la fiche (1–2 en polyarticulaire, 0–1 en isolation), dernière semaine 0–1. La semaine l’emporte sur la fiche.', '- Reps in reserve: block week 1 3, week 2 2, then the sheet’s (1–2 on compounds, 0–1 on isolation), last week 0–1. The week overrides the sheet.'),
@@ -120,8 +124,8 @@ export function sessionPrompt(state: AppState, w: Workout): string {
     L('Réponds en deux parties :', 'Answer in English, in two parts:'),
     L('1. Une analyse courte (5 lignes max).', '1. A short analysis (5 lines max).'),
     L(
-      `2. Un bloc JSON unique, exactement à ce format (ne mets que les exercices qui changent ; ids existants ci-dessus ; types : ${WORKOUT_TYPES.join(', ')}) :`,
-      `2. A single JSON block, exactly in this format (include only the exercises that change; existing ids above; types: ${WORKOUT_TYPES.join(', ')}):`,
+      `2. Un bloc JSON unique, exactement à ce format (ne mets que les exercices qui changent ; ids existants ci-dessus ; types : ${activeSheets().join(', ')}) :`,
+      `2. A single JSON block, exactly in this format (include only the exercises that change; existing ids above; types: ${activeSheets().join(', ')}):`,
     ),
     schema(),
   ].filter((l) => l !== '').join('\n')
@@ -219,8 +223,8 @@ export function globalPrompt(state: AppState): string {
     '',
     L('Programme actuel :', 'Current program:'),
   ]
-  for (const type of WORKOUT_TYPES) {
-    lines.push(L(`${type} :`, `${type}:`))
+  for (const type of activeSheets()) {
+    lines.push(L(`${type} (${TYPE_META[type].label}) :`, `${type} (${TYPE_META[type].label}):`))
     for (const e of state.templates[type].exercises) {
       lines.push(`- ${e.name} [${e.exerciseId}] ${e.target.sets} × ${e.target.minReps}–${e.target.maxReps}, ${L(`${e.target.rir ?? '—'} reps en réserve`, `${e.target.rir ?? '—'} reps in reserve`)}, ${fmtLoad(e.target.weight, e.unit)}${stepNote(e)}`)
     }

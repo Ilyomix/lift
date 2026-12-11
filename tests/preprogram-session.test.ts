@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildResearchTemplates, configurePlan, DEFAULT_GOAL, prescribeSession } from '../src/lib/program'
+import { buildProgramTemplates, configurePlan, DEFAULT_GOAL, prescribeSession } from '../src/lib/program'
 
 test('trying a new plan before Monday keeps introductory effort without altering imported foundation sessions', () => {
-  const exercises = buildResearchTemplates().UPPER.exercises
+  const exercises = buildProgramTemplates().CHEST_5.exercises
   try {
     configurePlan(DEFAULT_GOAL, null, null, null, { start: '2026-10-05', foundation: null })
     for (const date of ['2026-10-03', '2026-10-05']) {

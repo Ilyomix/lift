@@ -11,14 +11,14 @@ beforeEach(() => configurePlan(DEFAULT_GOAL))
 function base(): AppState {
   const state = defaultState()
   state.progressRevision = TRAINING_REVISION
-  state.templates.LOWER.exercises.find(ex => ex.exerciseId === 'leg-press')!.target.weight = 100
+  state.templates.LEGS_5.exercises.find(ex => ex.exerciseId === 'leg-press')!.target.weight = 100
   return state
 }
 
 function finish(state: AppState, id: string, date: string, reps: number[]): AppState {
-  const template = state.templates.LOWER.exercises.find(ex => ex.exerciseId === 'leg-press')!
+  const template = state.templates.LEGS_5.exercises.find(ex => ex.exerciseId === 'leg-press')!
   return finishedState({ ...state, activeWorkout: {
-    id, type: 'LOWER', date, startedAt: `${date}T10:00:00Z`, notes: '', timer: null, timerEndAt: null, periodId: 'b1',
+    id, type: 'LEGS_5', date, startedAt: `${date}T10:00:00Z`, notes: '', timer: null, timerEndAt: null, periodId: 'b1',
     exercises: [{ ...template, prescription: { ...template.target, weight: 100, rir: '2', loadFactor: 1, notes: [] },
       sets: reps.map(n => ({ weight: 100, reps: n, cleanReps: n, rir: 2, flags: [], note: '', completed: true })),
       notes: '', skipped: false, validated: false, comparison: null }],
@@ -30,7 +30,7 @@ test('deleting a baseline regrades later history and removes only unsupported vo
   for (const [i, reps] of [[11, 11, 10], [10, 10, 9], [9, 9, 8]].entries()) {
     state = finish(state, `w${i}`, `2026-10-${String(6 + i * 7).padStart(2, '0')}`, reps)
   }
-  const target = state.templates.LOWER.exercises.find(ex => ex.exerciseId === 'leg-press')!
+  const target = state.templates.LEGS_5.exercises.find(ex => ex.exerciseId === 'leg-press')!
   assert.equal(target.autoAdjust?.sets, -1)
   const last = state.workouts[2]
   const original = structuredClone(state)
@@ -38,8 +38,8 @@ test('deleting a baseline regrades later history and removes only unsupported vo
   const after = updated.workouts.find(w => w.id === last.id)!
   assert.equal(after.exercises[0].comparison!.status, 'deload', 'the remaining reference is now separated by a two-week break')
   assert.equal(after.changes!.some(c => c.kind === 'sets'), false)
-  assert.equal(updated.templates.LOWER.exercises.find(ex => ex.exerciseId === 'leg-press')!.autoAdjust, undefined)
-  assert.deepEqual(updated.templates.LOWER.exercises.find(ex => ex.exerciseId === 'leg-press')!.target, target.target)
+  assert.equal(updated.templates.LEGS_5.exercises.find(ex => ex.exerciseId === 'leg-press')!.autoAdjust, undefined)
+  assert.deepEqual(updated.templates.LEGS_5.exercises.find(ex => ex.exerciseId === 'leg-press')!.target, target.target)
   assert.deepEqual(after.exercises[0].sets, last.exercises[0].sets)
   assert.deepEqual(state, original)
 })

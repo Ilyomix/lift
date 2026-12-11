@@ -2,8 +2,8 @@ import { todayISO } from './date'
 import { DEFAULT_GYMS, HOME_GYM } from './gyms'
 import { L } from './i18n'
 import {
-  buildResearchTemplates, upgradeSheets, DEFAULT_GOAL, DEFAULT_SCHEDULE, defaultGoalFor, isValidGoal, PROGRAM_ID, PROGRAM_REVISION, REPORT_FOUNDATION, REPORT_START,
-  ROTATION, TOTAL_SESSIONS, TYPE_META,
+  buildProgramTemplates, DEFAULT_GOAL, DEFAULT_SCHEDULE, defaultGoalFor, EXTRA_TYPES, isValidGoal, PROGRAM_ID, PROGRAM_REVISION, PROGRAM_SOURCE, REPORT_FOUNDATION, REPORT_START,
+  rotationFor, scheduleFromDays, TOTAL_SESSIONS, trainingDays, TYPE_META,
 } from './program'
 import type {
   AppState, AutoChange, Backup, BodyEntry, Equipment, Gym, NutritionEntry, Photo, PlanUpdateRecord, Prefs, ProgramPause, ReentryInfo, Template, TrainingSetup,
@@ -25,9 +25,9 @@ export function defaultState(): AppState {
     programRevision: PROGRAM_REVISION,
     totalSessions: TOTAL_SESSIONS,
     completedSessions: 0,
-    nextWorkoutType: 'UPPER',
+    nextWorkoutType: 'CHEST_5',
     workouts: [],
-    templates: buildResearchTemplates(),
+    templates: buildProgramTemplates(),
     activeWorkout: null,
     lastCompletedWorkoutId: null,
     appliedPlanUpdates: [],
@@ -318,7 +318,7 @@ export function normalizeState(raw: any): AppState {
     programRevision: num(raw.programRevision) ?? 1,
     totalSessions: num(raw.totalSessions) ?? TOTAL_SESSIONS,
     completedSessions: Math.max(num(raw.completedSessions) ?? 0, workouts.length ? Math.max(...workouts.map((w: Workout) => w.sessionNumber)) : 0),
-    nextWorkoutType: isType(raw.nextWorkoutType) ? raw.nextWorkoutType : 'UPPER',
+    nextWorkoutType: isType(raw.nextWorkoutType) ? raw.nextWorkoutType : d.nextWorkoutType,
     workouts,
     templates: fullTemplates,
     activeWorkout: active,
@@ -369,42 +369,65 @@ export function normalizeState(raw: any): AppState {
   return { ...state, ...(weekSchedules ? { weekSchedules } : {}), ...(postponed ? { postponed } : {}), sessionReplacements: normalizeSessionReplacements(raw.sessionReplacements, state.templates) }
 }
 
-/**
- * A state written by an earlier revision of the research program takes the current one: its
- * sheets (and the ones kept for the other training place) are upgraded, and the change is
- * recorded where plan updates are listed.
- */
+/** Sheets of the research program (revisions 1 to 5): the sessions it rotated. */
+const RESEARCH_TYPES: WorkoutType[] = ['UPPER', 'LOWER', 'PUSH', 'PULL', 'LEGS']
+
+/** A state written by an earlier revision of the program takes the current one. */
 function upgradedProgram(state: AppState): AppState {
   if (state.programId !== PROGRAM_ID || state.programRevision >= PROGRAM_REVISION) return state
+  return toSpartanProgram(state)
+}
+
+/** What a move onto the program says, in the list of plan updates: the sessions the lifter's days now run. */
+function programSummary(state: Pick<AppState, 'schedule'>): string {
+  const rotation = rotationFor(trainingDays(state).length)
+  const names = rotation.map((t) => TYPE_META[t].label).join(' · ')
+  return L(
+    `Programme : les séances suivent maintenant Spartan Workout (prise de masse en salle, programme ${rotation.length} jours : ${names}), avec le full body en séance en plus. Charges, historique, blocs et objectif sont gardés ; les anciennes fiches restent dans l’archive.`,
+    `Program: the workouts now follow Spartan Workout (gym mass gain, ${rotation.length}-day program: ${names}), with the full body as an extra workout. Loads, history, blocks and goal are kept; the former sheets stay in the archive.`,
+  )
+}
+
+/**
+ * A state of the research program moves onto Spartan Workout's sessions: every sheet is written
+ * again from the program, loads and machine-setup notes carried over exercise by exercise (the
+ * same session first, then any other); the rotation starts again at the first session of the
+ * program for the lifter's days. History, blocks, goal and nutrition stay. One-off choices made
+ * on the former sheets (replacements, moved exercises) no longer point anywhere and are dropped.
+ * The former sheets stay in the archive.
+ */
+export function toSpartanProgram(state: AppState): AppState {
   const setup = state.settings.setup ?? { place: 'gym' as const, equipment: [] }
-  const kept = state.archive?.templatesBySetup
-  const other = (place: 'gym' | 'home') =>
-    kept?.[place] ? retag(upgradeSheets(kept[place]!, state.programRevision, place === setup.place ? setup : { place, equipment: place === 'home' ? ['dumbbells', 'bench', 'pullupBar', 'bands'] : [] }, state.workouts)) : undefined
-  // A slot the revision added takes the priority of the chosen zones, like the others.
   const zones = goalApplied(state.visualGoal) ? state.visualGoal.zones : []
   const retag = (t: Record<WorkoutType, Template>) => (zones.length ? tagPriorities(t, zones) : t)
+  const research = (t: Partial<Record<WorkoutType, Template>> | undefined) =>
+    Object.fromEntries(RESEARCH_TYPES.flatMap((type) => (t?.[type] ? [[type, t[type]]] : []))) as Partial<Record<WorkoutType, Template>>
+  const kept = state.archive?.templatesBySetup
+  const other = (place: 'gym' | 'home') =>
+    retag(buildProgramTemplates(research(kept?.[place]), state.workouts, place === setup.place ? setup : { place, equipment: place === 'home' ? ['dumbbells', 'bench', 'pullupBar', 'bands'] : [] }))
+  const days = trainingDays(state)
+  const rotation = rotationFor(days.length)
+  const templates = retag(buildProgramTemplates(research(state.templates), state.workouts, setup))
+  const { sessionReplacements: _replacements, postponed: _postponed, ...rest } = state
   return {
-    ...state,
+    ...rest,
     programRevision: PROGRAM_REVISION,
-    templates: retag(upgradeSheets(state.templates, state.programRevision, setup, state.workouts)),
-    archive: kept ? { ...state.archive, templatesBySetup: { ...kept, ...(kept.gym ? { gym: other('gym') } : {}), ...(kept.home ? { home: other('home') } : {}) } } : state.archive,
+    templates,
+    schedule: scheduleFromDays(days),
+    nextWorkoutType: rotation[0],
+    archive: {
+      ...(state.archive ?? {}),
+      templatesBeforeSpartan: research(state.templates) as Record<string, Template>,
+      ...(kept ? { templatesBySetup: { ...(kept.gym ? { gym: other('gym') } : {}), ...(kept.home ? { home: other('home') } : {}) } } : {}),
+    },
     appliedPlanUpdates: [
       ...state.appliedPlanUpdates,
       {
-        updateId: `program-revision-${PROGRAM_REVISION}`,
+        updateId: `program-spartan-${PROGRAM_SOURCE.read}`,
         basedOnSession: state.completedSessions || null,
-        summary:
-          state.programRevision >= 4
-            ? L(
-                'Programme : les 10 séries d’abdos et de mollets sont réparties sur trois séances au lieu de deux (abdos ajoutés en Legs, mollets en Push), et les deltoïdes postérieurs passent à 4 séries en Pull et 3 en Push : plus aucun exercice à cinq séries.',
-                'Program: the 10 sets of abs and of calves are spread over three workouts instead of two (abs added on Legs, calves on Push), and rear delts go to 4 sets on Pull and 3 on Push: no exercise at five sets any more.',
-              )
-            : L(
-                'Programme : abdos, mollets et deltoïdes postérieurs passent de 6 à 10 séries par semaine (abdos ajoutés en Legs, mollets et deltoïdes postérieurs en Push), pour suivre la règle des 10–20 séries par muscle.',
-                'Program: abs, calves and rear delts go from 6 to 10 sets a week (abs added on Legs, calves and rear delts on Push), to follow the rule of 10–20 sets per muscle.',
-              ),
+        summary: programSummary(state),
         appliedAt: new Date().toISOString(),
-        changeCount: 7,
+        changeCount: [...rotation, ...EXTRA_TYPES].reduce((a, t) => a + templates[t].exercises.length, 0),
         source: 'program',
       },
     ],
@@ -417,13 +440,15 @@ export interface ProgramChange {
   name: string
 }
 
-/** Moves a previous tracker's state onto the research program, keeping loads and history. */
-export function upgradeToResearchProgram(state: AppState): { state: AppState; changes: ProgramChange[] } {
+/** Moves a previous tracker's state onto the program, keeping loads and history. */
+export function upgradeToCurrentProgram(state: AppState): { state: AppState; changes: ProgramChange[] } {
   if (state.programId === PROGRAM_ID) return { state, changes: [] }
   const previous = state.templates
-  const templates = buildResearchTemplates(previous, state.workouts)
+  const templates = buildProgramTemplates(previous, state.workouts)
+  const days = trainingDays(state)
+  const rotation = rotationFor(days.length)
   const changes: ProgramChange[] = []
-  for (const type of ROTATION) {
+  for (const type of rotation) {
     const before = new Set(previous[type]?.exercises.map((e) => e.exerciseId) ?? [])
     const after = new Set(templates[type].exercises.map((e) => e.exerciseId))
     for (const e of templates[type].exercises) changes.push({ type, kind: before.has(e.exerciseId) ? 'kept' : 'added', name: e.name })
@@ -436,18 +461,16 @@ export function upgradeToResearchProgram(state: AppState): { state: AppState; ch
     programId: PROGRAM_ID,
     programRevision: PROGRAM_REVISION,
     templates,
-    nextWorkoutType: 'UPPER',
+    schedule: scheduleFromDays(days),
+    nextWorkoutType: rotation[0],
     activeWorkout: draftHasWork ? draft : null,
     archive: { ...(state.archive ?? {}), templatesBeforeResearch: previous },
     appliedPlanUpdates: [
       ...state.appliedPlanUpdates,
       {
-        updateId: `research-program-${todayISO()}`,
+        updateId: `program-${todayISO()}`,
         basedOnSession: state.completedSessions || null,
-        summary: L(
-          'Programme fondé sur la recherche : ULPPL rééquilibré (latéraux ×2, triceps au-dessus de la tête, leg curl assis, hip thrust, RDL, mollets 2×/sem), blocs de 5 semaines + semaine allégée, sèche du 4 janvier au 13 juin.',
-          'Research-based program: rebalanced ULPPL (side delts ×2, overhead triceps, seated leg curl, hip thrust, RDL, calves 2×/wk), 5-week blocks + deload, cut from 4 January to 13 June.',
-        ),
+        summary: programSummary(state),
         appliedAt: new Date().toISOString(),
         changeCount: changes.filter((c) => c.kind !== 'kept').length,
         source: 'program',

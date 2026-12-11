@@ -4,7 +4,7 @@ import { dayName } from '../lib/date'
 import { fmtNum, parseNumber, plural, unitLabel } from '../lib/format'
 import { L } from '../lib/i18n'
 import { LIBRARY, MUSCLES } from '../lib/library'
-import { daysFactor, defaultExerciseOrder, DEFAULT_SCHEDULE, doableAt, keepsPlan, PLAN_DAYS, ROTATION, scaledSession, SESSION_MUSCLE_CAP, sessionMinutes, sessionSlots, sharePhrase, takesLest, templateSets, trainingDays, TYPE_META, WEEK_DAYS, weekShape } from '../lib/program'
+import { daysFactor, defaultExerciseOrder, doableAt, EXTRA_TYPES, keepsPlan, PROGRAM_SOURCE, programDaysFor, rotationFor, scaledSession, SESSION_MUSCLE_CAP, sessionMinutes, sessionSlots, sharePhrase, takesLest, templateSets, trainingDays, TYPE_META, WEEK_DAYS, weekShape } from '../lib/program'
 import { caveats, PRINCIPLES, sourceCounts, SOURCES, VERDICT_FREQUENCY } from '../lib/research'
 import { navigate } from '../lib/router'
 import { useStore } from '../lib/store'
@@ -23,23 +23,33 @@ import { Button, Card, cx, Disclosure, Empty, Field, Header, inputClass, Screen,
 export function ProgramContent() {
   const state = useStore((s) => s.state)
   const setSchedule = useStore((s) => s.setSchedule)
-  // The week as it is trained: with fewer than five days, sessions take more sets to keep the weekly volume.
+  // The week as it is trained: Spartan Workout's program for that many days (3, 4 or 5).
   const weekly = trainingDays(state).length
+  const program = programDaysFor(weekly)
+  const rotation = rotationFor(weekly)
   const keepVolume = state.prefs.keepWeeklyVolume !== false
   const planned = plannedVolume(state.templates, weekly, keepVolume)
   const week = weekShape(templateSets(state.templates), weekly, keepVolume)
   const weekPct = Math.round(week.share * 100)
-  const rhythm = weekly === PLAN_DAYS
-    ? L('chaque muscle travaillé 2 fois', 'each muscle trained twice')
-    : week.factor > 1 && keepsPlan(week.share)
-      ? L('le même volume par semaine qu’à 5 séances', 'the same weekly volume as with 5 workouts')
-      : L(`environ ${weekPct} % du volume prévu`, `about ${weekPct}% of the planned volume`)
+  const rhythm = weekly === program
+    ? L(`le programme ${program} jours`, `the ${program}-day program`)
+    : weekly > program
+      ? L(`le programme ${program} jours, dont la rotation revient plus vite`, `the ${program}-day program, its rotation coming round faster`)
+      : week.factor > 1 && keepsPlan(week.share)
+        ? L(`le programme ${program} jours, avec le même volume par semaine`, `the ${program}-day program, with the same weekly volume`)
+        : L(`le programme ${program} jours, environ ${weekPct} % de son volume`, `the ${program}-day program, about ${weekPct}% of its volume`)
   return (
     <>
       <p className="mb-5 text-[15px] leading-[1.45] text-text-2">
         {L(
-          `Upper · Lower · Push · Pull · Legs — ${plural(weekly, 'séance', 'séances')} par semaine, ${rhythm}.`,
-          `Upper · Lower · Push · Pull · Legs — ${plural(weekly, 'workout', 'workouts')} a week, ${rhythm}.`,
+          `${rotation.map((t) => TYPE_META[t].label).join(' · ')} — ${plural(weekly, 'séance', 'séances')} par semaine, ${rhythm}.`,
+          `${rotation.map((t) => TYPE_META[t].label).join(' · ')} — ${plural(weekly, 'workout', 'workouts')} a week, ${rhythm}.`,
+        )}
+      </p>
+      <p className="-mt-3 mb-5 text-[12px] leading-[1.45] text-muted">
+        {L(
+          `Séances du programme prise de masse en salle de ${PROGRAM_SOURCE.name} (spartan-workout.com), choisi selon le nombre de jours : 3, 4 ou 5. Charges, effort, blocs et semaines allégées restent ceux de Lift.`,
+          `Workouts from ${PROGRAM_SOURCE.name}'s gym mass-gain program (spartan-workout.com), chosen by the number of days: 3, 4 or 5. Loads, effort, blocks and deloads stay Lift's.`,
         )}
       </p>
 
@@ -47,7 +57,7 @@ export function ProgramContent() {
 
       <Section art="dumbbell" title={L('Séances', 'Workouts')}>
         <Card className="divide-y divide-line">
-          {ROTATION.map((t) => {
+          {rotation.map((t) => {
             const tpl = state.templates[t]
             const sets = scaledSession(sessionSlots(tpl.exercises), week.factor).reduce((a, n) => a + n, 0)
             return (
@@ -65,11 +75,33 @@ export function ProgramContent() {
         {week.factor > 1 && (
           <p className="mt-2 text-[12px] leading-[1.45] text-muted">
             {L(
-              `${plural(weekly, 'séance', 'séances')} par semaine : chaque séance prend plus de séries (×${fmtNum(week.factor, 2)} sur l’ensemble, au plus ${SESSION_MUSCLE_CAP} par muscle) et la semaine tient ${sharePhrase(week.share)}. Les fiches gardent la base du programme à 5 séances. Réglable dans Plus → Réglages → Séances et matériel.`,
-              `${plural(weekly, 'workout', 'workouts')} a week: each workout takes more sets (×${fmtNum(week.factor, 2)} overall, ${SESSION_MUSCLE_CAP} per muscle at most) and the week holds ${sharePhrase(week.share)}. The workout templates keep the program’s base at 5 workouts. Change it in More → Settings → Workouts and equipment.`,
+              `${plural(weekly, 'séance', 'séances')} par semaine : chaque séance prend plus de séries (×${fmtNum(week.factor, 2)} sur l’ensemble, au plus ${SESSION_MUSCLE_CAP} par muscle) et la semaine tient ${sharePhrase(week.share)}. Les fiches gardent la base du programme à ${program} séances. Réglable dans Plus → Réglages → Séances et matériel.`,
+              `${plural(weekly, 'workout', 'workouts')} a week: each workout takes more sets (×${fmtNum(week.factor, 2)} overall, ${SESSION_MUSCLE_CAP} per muscle at most) and the week holds ${sharePhrase(week.share)}. The workout templates keep the program’s base at ${program} workouts. Change it in More → Settings → Workouts and equipment.`,
             )}
           </p>
         )}
+      </Section>
+
+      <Section art={workoutArt.FULL} title={L('Séance en plus', 'Extra workout')}>
+        <Card className="divide-y divide-line">
+          {EXTRA_TYPES.map((t) => {
+            const tpl = state.templates[t]
+            const sets = tpl.exercises.reduce((a, e) => a + e.target.sets, 0)
+            return (
+              <button key={t} type="button" onClick={() => navigate(`calendrier/programme/${t}`)} className="pressable flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-surface-2">
+                <SportArt kind={workoutArt[t]} size="title" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-medium">{TYPE_META[t].label}</span>
+                  <span className="block text-[13px] text-muted">{plural(tpl.exercises.length, L('exercice', 'exercise'), L('exercices', 'exercises'))} · {L(`${sets} séries`, `${sets} sets`)} · ~{sessionMinutes(t, sets)} min</span>
+                </span>
+                <ChevronRight size={16} className="text-muted" aria-hidden />
+              </button>
+            )
+          })}
+        </Card>
+        <p className="mt-2 text-[12px] leading-[1.45] text-muted">
+          {L('Le full body du programme 1 séance. Il se choisit au début d’une séance et ne fait pas avancer la rotation.', 'The full body of the one-workout program. Pick it when you start a workout: it does not move the rotation on.')}
+        </p>
       </Section>
 
       <div className="mt-6 divide-y divide-line border-y border-line">
@@ -85,17 +117,15 @@ export function ProgramContent() {
                   className={inputClass}
                 >
                   <option value="">{L('Repos', 'Rest')}</option>
-                  {ROTATION.map((t) => <option key={t} value={t}>{typeName(t)}</option>)}
+                  {rotation.map((t) => <option key={t} value={t}>{typeName(t)}</option>)}
                 </select>
               </div>
             ))}
           </Card>
           <p className="mt-2 text-[12px] leading-[1.45] text-muted">
-            {[0, 1, 2, 3, 4, 5, 6].every((d) => (state.schedule[d] ?? null) === DEFAULT_SCHEDULE[d])
-              ? L('Jambes mardi et samedi (3–4 jours d’écart), haut du corps lundi, jeudi, vendredi. La rotation se décale si tu manques un jour.', 'Legs on Tuesday and Saturday (3–4 days apart), upper body on Monday, Thursday and Friday. The rotation shifts if you miss a day.')
-              : weekly < PLAN_DAYS
-                ? L('Ce tableau fixe tes jours. Avec moins de 5 séances par semaine, la rotation continue d’une semaine à l’autre : la séance du jour est celle qu’affiche l’accueil.', 'This table sets your days. With fewer than 5 workouts a week, the rotation carries on from one week to the next: the workout of the day is the one shown on the home screen.')
-                : L('La rotation se décale si tu manques un jour.', 'The rotation shifts if you miss a day.')}
+            {weekly !== program
+              ? L(`Ce tableau fixe tes jours. Avec ${plural(weekly, 'séance', 'séances')} par semaine pour un programme de ${program}, la rotation continue d’une semaine à l’autre : la séance du jour est celle qu’affiche l’accueil.`, `This table sets your days. With ${plural(weekly, 'workout', 'workouts')} a week for a ${program}-workout program, the rotation carries on from one week to the next: the workout of the day is the one shown on the home screen.`)
+              : L(`Changer le nombre de jours change de programme (3, 4 ou 5 séances). La rotation se décale si tu manques un jour.`, `Changing the number of days changes the program (3, 4 or 5 workouts). The rotation shifts if you miss a day.`)}
           </p>
         </Disclosure>
 
@@ -108,7 +138,7 @@ export function ProgramContent() {
 
         <Disclosure bordered={false} icon={<SportArt kind="settings" size="title" />} title={L('Progression et ajustements', 'Progression and adjustments')}>
           <Card className="divide-y divide-line text-[14px] leading-[1.45]">
-            <RuleRow title={L('Augmenter les répétitions puis la charge', 'Increase reps, then load')} text={L('Toutes les séries au haut de la fourchette, avec les répétitions en réserve prévues, technique propre : +2,5 % environ (plus petit incrément), puis retour au bas de la fourchette.', 'Every set at the top of the rep range, with the planned reps in reserve, with clean technique: about +2.5% (smallest increment), then back to the bottom of the range.') + (week.factor > 1 ? L(' Avec moins de 5 séances par semaine, ce sont les séries de la fiche qui comptent : celles ajoutées en séance viennent après, avec moins de reps.', ' With fewer than 5 workouts a week, the template’s sets are the ones that count: those added in the workout come after, with fewer reps.') : '')} />
+            <RuleRow title={L('Augmenter les répétitions puis la charge', 'Increase reps, then load')} text={L('Toutes les séries au haut de la fourchette, avec les répétitions en réserve prévues, technique propre : +2,5 % environ (plus petit incrément), puis retour au bas de la fourchette.', 'Every set at the top of the rep range, with the planned reps in reserve, with clean technique: about +2.5% (smallest increment), then back to the bottom of the range.') + (week.factor > 1 ? L(' Avec moins de séances que le programme, ce sont les séries de la fiche qui comptent : celles ajoutées en séance viennent après, avec moins de reps.', ' With fewer workouts than the program, the template’s sets are the ones that count: those added in the workout come after, with fewer reps.') : '')} />
             <RuleRow title={L('Effort au fil des semaines', 'Effort across the weeks')} text={L('Répétitions en réserve : S1 3 · S2 2 · S3–S4 1–2 (polyarticulaire) et 0–1 (isolation) · S5 0–1, dernière série d’isolation à l’échec technique.', 'Reps in reserve: W1 3 · W2 2 · W3–W4 1–2 (compound) and 0–1 (isolation) · W5 0–1, last isolation set to technical failure.')} />
             <RuleRow title={L('Nombre de séries', 'Number of sets')} text={L('À partir du bloc 2 : +1 série sur les muscles prioritaires en S3 si les performances montent. Plafond indicatif : 20 séries par muscle.', 'From block 2: +1 set on priority muscles in W3 if performance is going up. Rough ceiling: 20 sets per muscle.')} />
             <RuleRow title={L('Charges automatiques', 'Automatic loads')} text={L('Après chaque séance, la charge monte quand toutes les séries touchent le haut de la fourchette et baisse quand elles restent sous le bas. Une série poussée plus loin que l’effort prévu compte pour moins de reps. Pendant la séance, les séries suivantes s’ajustent si tu es très au-dessus ou au-dessous. Machines : par salle, avec les charges que la tienne a vraiment. Poids du corps (dips, tractions) : +2,5 kg de lest en haut de la fourchette.', 'After each workout, the load goes up when every set hits the top of the range and goes down when they stay below the bottom. A set pushed past the planned effort counts for fewer reps. During the workout, the next sets adjust if you are well above or below. Machines: per gym, with the loads yours really has. Bodyweight (dips, pull-ups): +2.5 kg of added load at the top of the range.')} />

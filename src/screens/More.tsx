@@ -530,7 +530,7 @@ export function ImportSheet({ parsed, upgrade, setUpgrade, onClose, onConfirm }:
           <Toggle
             checked={upgrade}
             onChange={setUpgrade}
-            label={L('Passer au programme fondé sur la recherche', 'Switch to the research-based program')}
+            label={L('Passer au programme Spartan Workout', 'Switch to the Spartan Workout program')}
             hint={L('Recommandé. Tes charges sont reprises ; l’historique reste intact ; l’ancien programme est archivé.', 'Recommended. Your loads carry over; your history stays intact; the old program is archived.')}
           />
         </Card>

@@ -70,7 +70,7 @@ beforeEach(t => {
   const state = defaultState()
   useStore.setState({ state: { ...state, prefs: { ...state.prefs, autoLoad: false } }, ready: true, hasData: false, storage: 'memory' })
   configurePlan(DEFAULT_GOAL)
-  useStore.getState().startSession('UPPER')
+  useStore.getState().startSession('CHEST_5')
 })
 afterEach(async () => {
   await useStore.getState().flush()

@@ -25,7 +25,7 @@ function exercise(id = 'pec-deck', reps = [10, 10, 10], weight = 40, rir: number
   return { exerciseId: id, name: id, muscle: '', unit: 'kg', target: { weight, sets: 3, minReps: 8, maxReps: 12, restSeconds: 120, rir: '1–2' }, prescription: { weight, sets: 3, minReps: 8, maxReps: 12, restSeconds: 120, rir: '2', loadFactor: 1, notes: [] }, sets: reps.map((r) => set(weight, r, rir)), notes: '', skipped: false, validated: true, comparison: null }
 }
 function workout(n: number, exercises: WorkoutExercise[]): Workout {
-  return { id: `synthetic-${n}`, date: addDays('2026-10-05', (n - 1) * 3), sessionNumber: n, type: 'PUSH', startedAt: '', completedAt: '', exercises, notes: '', periodId: 'b1', deload: false }
+  return { id: `synthetic-${n}`, date: addDays('2026-10-05', (n - 1) * 3), sessionNumber: n, type: 'SHOULDERS_5', startedAt: '', completedAt: '', exercises, notes: '', periodId: 'b1', deload: false }
 }
 function measured(entries: [string, number][]): AppState {
   return { ...defaultState(), profile: { heightCm: 180, age: 35, sex: 'm' }, bodyEntries: entries.map(([date, weight], i) => ({ id: `synthetic-weight-${i}`, date, weight, waist: null, arm: null, chest: null, shoulders: null })) }
@@ -92,7 +92,7 @@ test('identical named machine context can be compared; changed rest or range can
 
 test('sheet order and other rows cannot invent different execution conditions for Dips', () => {
   const a = workout(1, [exercise('chest-press', [10, 10]), exercise('triceps-rope', [10, 10]), exercise('dips', [8, 8])])
-  a.type = 'UPPER'
+  a.type = 'CHEST_5'
   const b = structuredClone(a)
   b.id = 'reordered'; b.date = addDays(a.date, 7); b.sessionNumber++
   for (const order of [[1, 0, 2], [2, 0, 1]]) {
@@ -123,7 +123,7 @@ test('sheet order and other rows cannot invent different execution conditions fo
 
 test('the first different workout type establishes its own baseline even with identical rows', () => {
   const a = workout(1, [exercise('triceps-rope')])
-  const b = { ...workout(2, [exercise('triceps-rope', [7, 7, 7])]), type: 'UPPER' as const }
+  const b = { ...workout(2, [exercise('triceps-rope', [7, 7, 7])]), type: 'CHEST_5' as const }
   const comparison = finalizeWorkout([a], b).workout.exercises[0].comparison!
   assert.equal(comparison.contextReason, 'workout-type-changed')
   assert.equal(comparison.status, 'new-baseline')
@@ -132,6 +132,8 @@ test('the first different workout type establishes its own baseline even with id
 
 test('programmed two-set reminders follow their own split without hiding changed conditions', async () => {
   const templates = defaultState().templates
+  // The program has no two-set slot any more: the chest sheet's rope pushdown becomes the reminder of the shoulder sheet's.
+  templates.CHEST_5.exercises.find((ex) => ex.exerciseId === 'triceps-rope')!.target.sets = 2
   const planned = (n: number, type: Workout['type']): Workout => ({
     ...workout(n, templates[type].exercises.map((template) => ({
       ...template,
@@ -141,24 +143,24 @@ test('programmed two-set reminders follow their own split without hiding changed
       notes: '', skipped: false, validated: true, comparison: null,
     }))), type,
   })
-  const item = (w: Workout) => w.exercises.find((ex) => ex.exerciseId === 'triceps-overhead-rope')!
-  const upper = planned(1, 'UPPER')
-  const push = planned(2, 'PUSH')
-  const reminder = planned(3, 'UPPER')
+  const item = (w: Workout) => w.exercises.find((ex) => ex.exerciseId === 'triceps-rope')!
+  const upper = planned(1, 'CHEST_5')
+  const push = planned(2, 'SHOULDERS_5')
+  const reminder = planned(3, 'CHEST_5')
   item(reminder).sets = [set(20, 11), set(20, 11)]
-  assert.deepEqual([item(upper).sets.length, item(push).sets.length], [2, 3], 'real program reminder and main slot')
+  assert.deepEqual([item(upper).sets.length, item(push).sets.length], [2, 4], 'real program reminder and main slot')
   assert.equal(item(finalizeWorkout([upper], push).workout).comparison!.status, 'new-baseline', 'first different split is not a warning')
   const result = finalizeWorkout([upper, push], reminder)
   const comparison = item(result.workout).comparison!
   assert.deepEqual([comparison.status, comparison.deltaCleanReps, comparison.previousSetReps], ['progress', 2, [10, 10]])
-  assert.equal(previousPerformance([upper, push], item(reminder).exerciseId, undefined, undefined, item(reminder).target, 'UPPER')!.workout.id, upper.id)
+  assert.equal(previousPerformance([upper, push], item(reminder).exerciseId, undefined, undefined, item(reminder).target, 'CHEST_5')!.workout.id, upper.id)
   const named = structuredClone([upper, push, reminder])
   for (const w of named) item(w).comparisonContext = 'Machine A'
-  assert.equal(previousPerformance(named.slice(0, 2), item(named[2]).exerciseId, undefined, undefined, item(named[2]).target, 'UPPER')!.workout.id, named[0].id, 'the same named machine is not a context boundary')
+  assert.equal(previousPerformance(named.slice(0, 2), item(named[2]).exerciseId, undefined, undefined, item(named[2]).target, 'CHEST_5')!.workout.id, named[0].id, 'the same named machine is not a context boundary')
   assert.equal(item(finalizeWorkout(named.slice(0, 2), named[2]).workout).comparison!.status, 'progress')
   const reordered = structuredClone(reminder)
   const index = reordered.exercises.indexOf(item(reordered))
-  reordered.exercises.splice(index, 0, exercise('triceps-rope'))
+  reordered.exercises.splice(index, 0, exercise('triceps-overhead-rope'))
   assert.equal(item(finalizeWorkout([upper, push], reordered).workout).comparison!.status, 'progress', 'the sheet cannot prove execution order')
   const otherMachine = structuredClone(push)
   item(otherMachine).comparisonContext = 'Machine B'
@@ -169,6 +171,7 @@ test('programmed two-set reminders follow their own split without hiding changed
   assert.equal(item(finalizeWorkout([upper, otherMachine], reminder).workout).comparison!.contextReason, 'unit-changed', 'nor an intervening measurement change')
 
   const state = defaultState()
+  state.templates = templates
   state.progressRevision = 2
   state.workouts = [upper, push, reminder]
   const rawSets = state.workouts.map((w) => w.exercises.map((ex) => ex.sets))
@@ -214,19 +217,19 @@ test('backdated edits and unordered imports never compare against future session
 
 test('migration regrades diagnostics once, preserving raw observations and load targets', () => {
   const state = defaultState()
-  const a = workout(1, [exercise('shoulder-press-machine')])
-  const b = workout(2, [exercise('shoulder-press-machine', [8, 8, 8])])
-  const c = workout(3, [exercise('shoulder-press-machine', [6, 6, 6])])
+  const a = workout(1, [exercise('overhead-press')])
+  const b = workout(2, [exercise('overhead-press', [8, 8, 8])])
+  const c = workout(3, [exercise('overhead-press', [6, 6, 6])])
   c.exercises[0].prescription!.restSeconds = 60
   state.workouts = [a, b, c]
-  const item = state.templates.PUSH.exercises.find((e) => e.exerciseId === 'shoulder-press-machine')!
+  const item = state.templates.SHOULDERS_5.exercises.find((e) => e.exerciseId === 'overhead-press')!
   item.autoAdjust = { sets: -1, since: c.date, reason: 'baisse 2 séances de suite' }
   const raw = JSON.stringify(state)
   const result = upgradeTrainingDiagnostics(state)
   assert.equal(JSON.stringify(state), raw)
   assert.deepEqual(result.workouts.map((w) => w.exercises.map((e) => e.sets)), state.workouts.map((w) => w.exercises.map((e) => e.sets)))
-  assert.deepEqual(result.templates.PUSH.exercises.find((e) => e.exerciseId === item.exerciseId)!.target, item.target)
-  assert.equal(result.templates.PUSH.exercises.find((e) => e.exerciseId === item.exerciseId)!.autoAdjust, undefined)
+  assert.deepEqual(result.templates.SHOULDERS_5.exercises.find((e) => e.exerciseId === item.exerciseId)!.target, item.target)
+  assert.equal(result.templates.SHOULDERS_5.exercises.find((e) => e.exerciseId === item.exerciseId)!.autoAdjust, undefined)
   assert.equal(upgradeTrainingDiagnostics(result), result)
 })
 

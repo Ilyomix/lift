@@ -7,7 +7,7 @@ import { gymOf, HOME_GYM, isGymBound, loadAt } from './gyms'
 import { L, lang } from './i18n'
 import { keptPostponed, sheetTypeOf, withoutPostponed, withPostponed } from './postponed'
 import { infoFor, MUSCLES, type MuscleGroup } from './library'
-import { autoAdjustActive, contextAt, daysFactorFor, incrementFor, isRestDay, loadStep, nextInRotation, nextTargetText, PLAN_DAYS, scaledSession, SESSION_OVERHEAD_MIN, sessionSlots, SET_DROP_REASON, takesLest } from './program'
+import { autoAdjustActive, contextAt, daysFactorFor, incrementFor, isRestDay, loadStep, nextAfter, nextInRotation, nextTargetText, programDaysFor, ROTATION, rotationFor, scaledSession, SESSION_OVERHEAD_MIN, sessionSlots, SET_DROP_REASON, takesLest, WEEK_DAYS } from './program'
 import type {
   ActiveWorkout, AppState, AutoChange, Comparison, ISODate, Template, TemplateExercise, Unit, Workout, WorkoutExercise, WorkoutSet, WorkoutType,
 } from './types'
@@ -989,7 +989,7 @@ export function withoutWorkout(s: AppState, id: string, today: ISODate = todayIS
     completedSessions: workouts.length,
     lastCompletedWorkoutId: s.lastCompletedWorkoutId === id ? (lastFinished(workouts)?.id ?? null) : s.lastCompletedWorkoutId,
     ...(wasLast
-      ? { nextWorkoutType: s.nextWorkoutType === nextInRotation(w.type) ? w.type : s.nextWorkoutType, reentry: w.reentry !== undefined ? w.reentry : s.reentry }
+      ? { nextWorkoutType: ROTATION.includes(w.type) && s.nextWorkoutType === nextInRotation(w.type) ? w.type : s.nextWorkoutType, reentry: w.reentry !== undefined ? w.reentry : s.reentry }
       : {}),
     appliedPlanUpdates: s.appliedPlanUpdates.filter((u) => u.updateId !== `auto-${id}`),
   })
@@ -1129,7 +1129,7 @@ export function finishedState(s: AppState, now: string = new Date().toISOString(
     workouts,
     templates,
     completedSessions: workouts.length,
-    nextWorkoutType: original ? s.nextWorkoutType : nextInRotation(a.type),
+    nextWorkoutType: original ? s.nextWorkoutType : nextAfter(a.type, s.nextWorkoutType),
     lastCompletedWorkoutId: workout.id,
     activeWorkout: null,
     reentry,
@@ -1285,18 +1285,22 @@ export function weekVolume(workouts: Workout[], monday: ISODate): MuscleVolume {
 }
 
 /**
- * Hard sets per muscle the program plans for a week of `days` sessions: the five sessions of the
- * rotation come round every 5/days weeks, each with its sets scaled when the week keeps its volume.
- * An average over a turn of the rotation: a given week holds the sessions that fall in it.
+ * Hard sets per muscle the program plans for a week of `days` sessions: the sessions of the
+ * program for that many days come round every program/days weeks, each with its sets scaled when
+ * the week keeps its volume. An average over a turn of the rotation: a given week holds the
+ * sessions that fall in it. The full body, done on top, is not planned.
  */
-export function plannedVolume(templates: Record<WorkoutType, Template>, days: number = PLAN_DAYS, keep = true): MuscleVolume {
+export function plannedVolume(templates: Record<WorkoutType, Template>, days: number = WEEK_DAYS, keep = true): MuscleVolume {
   const v = emptyVolume()
   const factor = daysFactorFor(days, keep)
-  for (const t of Object.values(templates)) {
+  const program = programDaysFor(days)
+  for (const type of rotationFor(days)) {
+    const t = templates[type]
+    if (!t) continue
     const scaled = scaledSession(sessionSlots(t.exercises), factor)
     t.exercises.forEach((ex, i) => {
       const groups = infoFor(ex.exerciseId, ex).groups
-      const sets = (scaled[i] * days) / PLAN_DAYS
+      const sets = (scaled[i] * days) / program
       for (const [g, f] of Object.entries(groups)) v[g as MuscleGroup] += sets * (f ?? 0)
     })
   }

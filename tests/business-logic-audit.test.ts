@@ -18,7 +18,7 @@ test('a lighter prescription cannot raise small loads or add weight to unloaded 
   const state = defaultState()
   const deload = PERIODS.find(p => p.kind === 'deload')!.start
   const regular = PERIODS.find(p => p.kind === 'block')!.start
-  const exercises = [state.templates.UPPER.exercises.find(ex => ex.exerciseId === 'lateral-raise')!, state.templates.UPPER.exercises.find(ex => ex.exerciseId === 'dips')!]
+  const exercises = [state.templates.SHOULDERS_5.exercises.find(ex => ex.exerciseId === 'lateral-raise')!, state.templates.SHOULDERS_5.exercises.find(ex => ex.exerciseId === 'dips')!]
   for (const template of exercises) for (const weight of [0, 0.5, 1, 2, 2.5, 20]) {
     const ex = { ...template, target: { ...template.target, weight } }
     const before = structuredClone(ex)
@@ -35,7 +35,7 @@ test('a lighter prescription cannot raise small loads or add weight to unloaded 
 })
 
 function performance(n: number, weight: number, unit: 'kg' | 'kg/main', comparisonContext: string): Workout {
-  return { id: `summary-${n}`, date: `2026-10-${String(n).padStart(2, '0')}`, type: 'UPPER', sessionNumber: n,
+  return { id: `summary-${n}`, date: `2026-10-${String(n).padStart(2, '0')}`, type: 'CHEST_5', sessionNumber: n,
     startedAt: '', completedAt: '', notes: '', exercises: [{
       exerciseId: 'chest-press', name: 'Chest press', muscle: 'Chest', role: 'compound', unit, comparisonContext,
       target: { weight, sets: 2, minReps: 8, maxReps: 12, restSeconds: 120, rir: '2' },
@@ -51,7 +51,7 @@ test('the strength summary compares one unit and normalized machine context at a
       performance(2, 20, axis === 'unit' ? 'kg/main' : 'kg', axis === 'machine' ? ' Machine B ' : ''),
       performance(3, 22, axis === 'unit' ? 'kg/main' : 'kg', axis === 'machine' ? 'machine b' : ''),
     ]
-    if (axis === 'unit') for (const workout of workouts) workout.exercises[0].exerciseId = 'romanian-deadlift'
+    for (const workout of workouts) workout.exercises[0].exerciseId = axis === 'unit' ? 'deadlift' : 'leg-press'
     const before = structuredClone(workouts)
     const summary = strengthSummary(workouts, defaultState().templates)
     assert.equal(summary.lifts, 1)
@@ -127,13 +127,14 @@ test('missing loads retain the log but cannot become an estimated drop, a record
   const missing = performance(2, 80, 'kg', '')
   missing.exercises[0].sets.forEach(set => { set.weight = null })
   const next = performance(3, 82.5, 'kg', '')
+  for (const workout of [previous, missing, next]) workout.exercises[0].exerciseId = 'leg-press'
   const old = structuredClone([previous, missing, next])
-  const compare = compareExercise(missing.exercises[0], previous.exercises[0], exerciseHistory([previous], 'chest-press'), false)
+  const compare = compareExercise(missing.exercises[0], previous.exercises[0], exerciseHistory([previous], 'leg-press'), false)
   assert.equal(compare.marked, false)
   assert.equal(compare.isRecord, false)
   assert.match(compare.headline, /COMPARAISON INDISPONIBLE|COMPARISON UNAVAILABLE/)
-  assert.equal(compareExercise(next.exercises[0], missing.exercises[0], exerciseHistory([missing], 'chest-press'), false).isRecord, false)
-  const history = exerciseHistory([previous, next, missing], 'chest-press')
+  assert.equal(compareExercise(next.exercises[0], missing.exercises[0], exerciseHistory([missing], 'leg-press'), false).isRecord, false)
+  const history = exerciseHistory([previous, next, missing], 'leg-press')
   assert.equal(history.length, 3, 'the missing-load session remains in raw history')
   assert.equal(history.find(h => h.workoutId === missing.id)!.bestSet, null)
   assert.equal(strengthSummary([previous, missing], defaultState().templates).avg, null)
@@ -141,7 +142,7 @@ test('missing loads retain the log but cannot become an estimated drop, a record
   assert.deepEqual([previous, missing, next], old)
   const bodyweight = structuredClone(missing.exercises[0])
   bodyweight.unit = 'PDC'
-  assert.equal(exerciseHistory([{ ...missing, exercises: [bodyweight] }], 'chest-press')[0].best, 10, 'unloaded bodyweight work is still a measured result')
+  assert.equal(exerciseHistory([{ ...missing, exercises: [bodyweight] }], 'leg-press')[0].best, 10, 'unloaded bodyweight work is still a measured result')
   const different = structuredClone(next)
   different.exercises[0].unit = 'kg/main'
   assert.equal(finalizeWorkout([missing], different).workout.exercises[0].comparison!.contextReason, 'unit-changed', 'a missing previous load cannot hide incompatible equipment')
@@ -180,13 +181,13 @@ test('starting a deload uses the same bounded small load as its prescription', a
   try {
     const state = defaultState()
     state.prefs.push = false
-    const template = state.templates.UPPER.exercises.find(ex => ex.exerciseId === 'lateral-raise')!
+    const template = state.templates.SHOULDERS_5.exercises.find(ex => ex.exerciseId === 'lateral-raise')!
     template.target.weight = 0.5
-    state.templates.UPPER.exercises = [template]
+    state.templates.SHOULDERS_5.exercises = [template]
     state.manualDeload = { start: todayISO(), end: todayISO() }
     useStore.setState({ state, ready: true, hasData: false, storage: 'memory' })
     useStore.getState().update(s => s)
-    useStore.getState().startSession('UPPER')
+    useStore.getState().startSession('SHOULDERS_5')
     const exercise = useStore.getState().state.activeWorkout!.exercises[0]
     assert.equal(exercise.prescription!.loadFactor, 0.9)
     assert.equal(exercise.prescription!.weight, 0.5)

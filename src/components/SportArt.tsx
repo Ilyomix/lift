@@ -31,7 +31,11 @@ const artwork = {
 }
 export type SportArtKind = keyof typeof artwork
 export const workoutArt: Record<WorkoutType, SportArtKind> = {
-  UPPER: 'workout-upper', LOWER: 'workout-lower', PUSH: 'workout-push', PULL: 'workout-pull', LEGS: 'workout-legs',
+  PUSH: 'workout-push', PULL: 'workout-pull', LEGS: 'workout-legs',
+  CHEST_4: 'workout-push', BACK_4: 'workout-pull', LEGS_4: 'workout-legs', ARMS_4: 'workout-lower',
+  CHEST_5: 'workout-push', BACK_5: 'workout-pull', SHOULDERS_5: 'workout-upper', LEGS_5: 'workout-legs', MIXED_5: 'workout-upper',
+  FULL: 'workout-upper',
+  UPPER: 'workout-upper', LOWER: 'workout-lower',
 }
 
 /** Locally bundled 3D artwork. Titles stay 32px; standalone artwork gets 64px. */

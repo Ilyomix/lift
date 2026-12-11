@@ -23,7 +23,7 @@ export function setupLabel(s: TrainingSetup | undefined): string {
   return items.length ? L(`Maison · ${items.join(', ')}`, `Home · ${items.join(', ')}`) : L('Maison · poids du corps', 'Home · bodyweight')
 }
 
-/** Gym or home, and the home equipment, with the Upper session it gives as an example. */
+/** Gym or home, and the home equipment, with the full body session it gives as an example. */
 export function SetupPicker({ value, onChange }: { value: TrainingSetup; onChange: (s: TrainingSetup) => void }) {
   const places = [
     { id: 'gym' as const, icon: Dumbbell, title: L('Salle de sport', 'Gym'), text: L('Des séances avec machines, poulies et haltères.', 'Workouts using machines, cables and dumbbells.') },
@@ -31,7 +31,7 @@ export function SetupPicker({ value, onChange }: { value: TrainingSetup; onChang
   ]
   const toggle = (e: Equipment) =>
     onChange({ ...value, equipment: value.equipment.includes(e) ? value.equipment.filter((x) => x !== e) : [...value.equipment, e] })
-  const example = sessionItems('UPPER', value).map((i) => LIBRARY[i.id]?.name ?? i.id)
+  const example = sessionItems('FULL', value).map((i) => LIBRARY[i.id]?.name ?? i.id)
   return (
     <div>
       <div className="grid gap-2" role="group" aria-label={L('Lieu d’entraînement', 'Where you train')}>
@@ -90,7 +90,7 @@ export function SetupPicker({ value, onChange }: { value: TrainingSetup; onChang
         </div>
       )}
       <Disclosure icon={<SportArt kind="program" size="title" />} title={L('Voir les exercices prévus', 'See the planned exercises')} className="mt-5" contentClassName="text-[13px] leading-[1.5] text-text-2">
-        <p>{L('Exemple : séance Upper (haut du corps).', 'Example: Upper workout.')}</p>
+        <p>{L('Exemple : séance full body.', 'Example: full body workout.')}</p>
         <ul className="mt-2 space-y-1">{example.map((name, i) => <li key={name}>{i + 1}. {name}</li>)}</ul>
       </Disclosure>
     </div>

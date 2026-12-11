@@ -9,11 +9,11 @@ beforeEach(() => configurePlan(DEFAULT_GOAL))
 
 function inProgress(date: string): AppState {
   const state = defaultState()
-  const exercise = state.templates.UPPER.exercises[0]
+  const exercise = state.templates.CHEST_5.exercises[0]
   return {
     ...state,
     activeWorkout: {
-      id: 'current', type: 'UPPER', date, startedAt: `${date}T22:30:00Z`,
+      id: 'current', type: 'CHEST_5', date, startedAt: `${date}T22:30:00Z`,
       notes: '', timerEndAt: null, timer: null,
       exercises: [{ ...exercise, notes: '', skipped: false, validated: true, comparison: null,
         sets: [{ weight: 20, reps: 8, cleanReps: 8, rir: 2, flags: [], note: '', completed: true }] }],

@@ -20,10 +20,10 @@ function comparison(patch: Partial<Comparison> = {}): Comparison {
   return { status: 'down', headline: '−2 REPS VS DERNIÈRE FOIS', detail: 'Nette baisse : au-delà de la variation normale.', totalReps: 28, totalCleanReps: 28, volume: 1400, deltaCleanReps: -2, previousTotalCleanReps: 30, previousSetReps: [10, 10, 10], previousWeights: [50, 50, 50], chargeValidated: false, suggestion: null, isRecord: false, marked: true, ...patch }
 }
 function exercise(patch: Partial<WorkoutExercise> = {}): WorkoutExercise {
-  return { ...defaultState().templates.PUSH.exercises[2], sets: [{ weight: 20, reps: 10, cleanReps: 10, flags: [], note: 'Ma note, ne pas traduire', completed: true, rir: null }], notes: 'Même machine', skipped: false, validated: true, comparison: comparison(), ...patch }
+  return { ...defaultState().templates.SHOULDERS_5.exercises[2], sets: [{ weight: 20, reps: 10, cleanReps: 10, flags: [], note: 'Ma note, ne pas traduire', completed: true, rir: null }], notes: 'Même machine', skipped: false, validated: true, comparison: comparison(), ...patch }
 }
 function workout(ex: WorkoutExercise): Workout {
-  return { id: 'synthetic-workout', sessionNumber: 1, type: 'PUSH', date: '2026-10-02', startedAt: '2026-10-02T15:00:00.000Z', completedAt: '2026-10-02T16:00:00.000Z', notes: 'Note personnelle', exercises: [ex], deload: false }
+  return { id: 'synthetic-workout', sessionNumber: 1, type: 'SHOULDERS_5', date: '2026-10-02', startedAt: '2026-10-02T15:00:00.000Z', completedAt: '2026-10-02T16:00:00.000Z', notes: 'Note personnelle', exercises: [ex], deload: false }
 }
 
 test('every new context reason has FR and EN, resolved after import and after serialization', () => {
@@ -54,7 +54,7 @@ test('business rules return language-independent IDs, not translated sentences',
     setLang(language)
     for (const [now, key] of pairs) assert.equal(exerciseContextReason(now, before), key)
     assert.equal(workoutContextReason({ ...workout(before), periodId: 'b1' }, before, workout(before), before), 'program-changed')
-    const now = { ...workout(before), type: 'UPPER' as const }
+    const now = { ...workout(before), type: 'CHEST_5' as const }
     assert.equal(workoutContextReason(now, before, workout(before), before), 'workout-type-changed')
   }
   const source = readFileSync(new URL('../src/lib/comparability.ts', import.meta.url), 'utf8')
@@ -110,15 +110,15 @@ test('generated targets follow the language; personalised targets stay unchanged
   const ex = exercise()
   ex.target = { ...ex.target, weight: 20 }
   const s = defaultState()
-  s.templates.PUSH.exercises[2] = { ...ex, nextTarget: nextTargetText(ex) }
-  s.templates.UPPER.exercises[0].nextTarget = 'Mon coach : garder cette charge cette semaine'
+  s.templates.SHOULDERS_5.exercises[2] = { ...ex, nextTarget: nextTargetText(ex) }
+  s.templates.CHEST_5.exercises[0].nextTarget = 'Mon coach : garder cette charge cette semaine'
   const original = JSON.stringify(s)
   setLang('en')
   const en = localizeState(s)
-  assert.ok(en.templates.PUSH.exercises[2].nextTarget?.includes('aim for'))
-  assert.equal(en.templates.UPPER.exercises[0].nextTarget, s.templates.UPPER.exercises[0].nextTarget)
+  assert.ok(en.templates.SHOULDERS_5.exercises[2].nextTarget?.includes('aim for'))
+  assert.equal(en.templates.CHEST_5.exercises[0].nextTarget, s.templates.CHEST_5.exercises[0].nextTarget)
   setLang('fr')
-  assert.equal(localizeState(en).templates.PUSH.exercises[2].nextTarget, s.templates.PUSH.exercises[2].nextTarget)
+  assert.equal(localizeState(en).templates.SHOULDERS_5.exercises[2].nextTarget, s.templates.SHOULDERS_5.exercises[2].nextTarget)
   assert.equal(JSON.stringify(s), original)
   assert.equal(isGeneratedTarget('20 kg : viser 10 / 10 avec la consigne de mon coach'), false)
   assert.equal(isGeneratedTarget('Trial session: find a load for 8–12 reps at RIR 3.'), true)

@@ -7,7 +7,7 @@ import { L, resolveLang } from './lib/i18n'
 import { navigate, useRoute } from './lib/router'
 import { useStore } from './lib/store'
 import type { WorkoutType } from './lib/types'
-import { WORKOUT_TYPES } from './lib/types'
+import { SHEET_TYPES } from './lib/program'
 import { RestDock, SessionEffects } from './components/RestTimer'
 import { TabBar } from './components/TabBar'
 import { SwipeNavigation } from './components/SwipeNavigation'
@@ -42,7 +42,7 @@ function Routes({ path }: { path: string[] }) {
       if (b) return <WorkoutDetail id={b} />
       return <SessionScreen />
     case 'calendrier':
-      if (b === 'programme' && c && (WORKOUT_TYPES as string[]).includes(c)) return <TemplateEditor type={c as WorkoutType} />
+      if (b === 'programme' && c && (SHEET_TYPES as string[]).includes(c)) return <TemplateEditor type={c as WorkoutType} />
       return <CalendarScreen tab={b === 'programme' ? 'programme' : 'calendrier'} />
     case 'progres':
       if (b === 'exercice' && c) return <ExerciseDetail id={c} />
@@ -51,7 +51,7 @@ function Routes({ path }: { path: string[] }) {
       switch (b) {
         case 'confidentialite': return <PrivacyScreen />
         case 'nutrition': return <NutritionScreen />
-        case 'programme': return <LegacyProgramRedirect type={c && (WORKOUT_TYPES as string[]).includes(c) ? c as WorkoutType : undefined} />
+        case 'programme': return <LegacyProgramRedirect type={c && (SHEET_TYPES as string[]).includes(c) ? c as WorkoutType : undefined} />
         case 'preuves': return <SourcesScreen />
         case 'exercices': return <ExercisesScreen />
         case 'coach': return <CoachScreen />

@@ -46,10 +46,10 @@ unlockAudio()
 
 function prepare(endAt = Date.now() - 100) {
   const state = defaultState()
-  const exercise = state.templates.UPPER.exercises[0]
+  const exercise = state.templates.CHEST_5.exercises[0]
   state.prefs = { ...state.prefs, notifications: true, sound: true, push: false, wakeLock: false }
   state.activeWorkout = {
-    id: 'workout', type: 'UPPER', date: '2026-10-07', startedAt: '2026-10-07T10:00:00Z', notes: '',
+    id: 'workout', type: 'CHEST_5', date: '2026-10-07', startedAt: '2026-10-07T10:00:00Z', notes: '',
     timerEndAt: new Date(endAt).toISOString(), timer: { endAt, total: 60, label: exercise.name },
     exercises: [{ ...exercise, notes: '', skipped: false, validated: false, comparison: null,
       sets: [{ weight: 20, reps: null, cleanReps: null, rir: 2, flags: [], note: '', completed: false }],

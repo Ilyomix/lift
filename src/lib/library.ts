@@ -1376,6 +1376,131 @@ export const LIBRARY: Record<string, ExerciseInfo> = Object.fromEntries(
       },
       demo: true, query: 'conventional deadlift technique', alternatives: ['romanian-deadlift', 'back-extension-45'], increment: 5,
     }),
+    // Spartan Workout's exercises and alternatives that Lift did not have (added 11 Dec 2026).
+    E({
+      id: 'ab-wheel', name: ['Abdos à la roue', 'Ab wheel rollout'], muscle: ['Abdominaux', 'Abs'], unit: 'PDC', role: 'isolation',
+      groups: { abs: 1 },
+      cues: [
+        ['À genoux, roue sous les épaules, bassin rentré et fessiers serrés.', 'Kneeling, wheel under your shoulders, pelvis tucked and glutes squeezed.'],
+        ['Rouler devant tant que le bas du dos reste rond, sans se creuser.', 'Roll out as far as your lower back stays rounded, without arching.'],
+        ['Revenir en tirant avec les abdos, pas avec les hanches.', 'Come back by pulling with your abs, not your hips.'],
+      ],
+      evidence: { level: 'opinion', refs: [], text: ['Exercice du programme Spartan Workout ; choix fondé sur l’opinion d’experts.', 'An exercise of the Spartan Workout program; choice based on expert opinion.'] },
+      demo: false, query: 'ab wheel rollout technique', alternatives: ['cable-crunch', 'hanging-leg-raise'], increment: 0,
+    }),
+    E({
+      id: 'db-side-bend', name: ['Flexions obliques haltère', 'Dumbbell side bend'], muscle: ['Obliques', 'Obliques'], unit: 'kg', role: 'isolation',
+      groups: { abs: 1 }, requires: ['dumbbells'], reps: [12, 20],
+      cues: [
+        ['Debout, un haltère dans une main, l’autre main sur la tête ou la hanche.', 'Standing, a dumbbell in one hand, the other hand on your head or hip.'],
+        ['Se pencher sur le côté de l’haltère, sans tourner ni pencher le buste en avant.', 'Bend towards the dumbbell, without twisting or leaning forward.'],
+        ['Remonter en contractant l’oblique opposé ; répétitions comptées par côté.', 'Come up by squeezing the opposite obliques; reps count per side.'],
+      ],
+      evidence: { level: 'opinion', refs: [], text: ['Exercice du programme Spartan Workout ; choix fondé sur l’opinion d’experts.', 'An exercise of the Spartan Workout program; choice based on expert opinion.'] },
+      demo: false, query: 'dumbbell side bend technique', alternatives: ['russian-twist', 'oblique-crunch'], increment: 2,
+    }),
+    E({
+      id: 'russian-twist', name: ['Russian twist', 'Russian twist'], muscle: ['Obliques', 'Obliques'], unit: 'PDC', role: 'isolation',
+      groups: { abs: 1 }, requires: [], reps: [15, 25],
+      cues: [
+        ['Assis, buste incliné en arrière, dos droit, pieds au sol ou décollés.', 'Seated, torso leaning back, back straight, feet down or raised.'],
+        ['Tourner les épaules d’un côté puis de l’autre, mains jointes ou avec un poids.', 'Turn your shoulders to one side then the other, hands together or holding a weight.'],
+        ['Répétitions comptées par côté, mouvement contrôlé.', 'Reps count per side, controlled movement.'],
+      ],
+      evidence: { level: 'opinion', refs: [], text: ['Exercice du programme Spartan Workout ; choix fondé sur l’opinion d’experts.', 'An exercise of the Spartan Workout program; choice based on expert opinion.'] },
+      demo: false, query: 'russian twist technique', alternatives: ['db-side-bend', 'oblique-crunch'], increment: 0,
+    }),
+    E({
+      id: 'oblique-crunch', name: ['Crunch oblique', 'Oblique crunch'], muscle: ['Obliques', 'Obliques'], unit: 'PDC', role: 'isolation',
+      groups: { abs: 1 }, requires: [], reps: [15, 25],
+      cues: [
+        ['Sur le dos, genoux fléchis, mains derrière la tête sans tirer la nuque.', 'On your back, knees bent, hands behind your head without pulling your neck.'],
+        ['Enrouler le buste en amenant une épaule vers le genou opposé.', 'Curl up, bringing one shoulder towards the opposite knee.'],
+        ['Redescendre lentement ; répétitions comptées par côté.', 'Lower slowly; reps count per side.'],
+      ],
+      evidence: { level: 'opinion', refs: [], text: ['Exercice du programme Spartan Workout ; choix fondé sur l’opinion d’experts.', 'An exercise of the Spartan Workout program; choice based on expert opinion.'] },
+      demo: false, query: 'oblique crunch technique', alternatives: ['russian-twist', 'db-side-bend'], increment: 0,
+    }),
+    E({
+      id: 'barbell-shrug', name: ['Shrug barre', 'Barbell shrug'], muscle: ['Trapèzes', 'Traps'], unit: 'kg', role: 'isolation',
+      groups: { back: 0.5 },
+      cues: [
+        ['Debout, barre bras tendus devant les cuisses, prise largeur d’épaules.', 'Standing, bar at arm’s length in front of your thighs, shoulder-width grip.'],
+        ['Monter les épaules vers les oreilles, bras tendus, sans rouler les épaules.', 'Raise your shoulders towards your ears, arms straight, without rolling them.'],
+        ['Tenir une seconde en haut, redescendre lentement.', 'Hold a second at the top, lower slowly.'],
+      ],
+      evidence: { level: 'opinion', refs: ['schoenfeld2017vol'], text: ['Volume ; exercice du programme Spartan Workout, choix d’exercice fondé sur l’opinion d’experts.', 'Volume; an exercise of the Spartan Workout program, exercise choice based on expert opinion.'] },
+      demo: false, query: 'barbell shrug technique', alternatives: ['db-shrug', 'upright-row'], increment: 2.5,
+    }),
+    E({
+      id: 'db-shrug', name: ['Shrug haltères', 'Dumbbell shrug'], muscle: ['Trapèzes', 'Traps'], unit: 'kg/main', role: 'isolation',
+      groups: { back: 0.5 }, requires: ['dumbbells'],
+      cues: [
+        ['Debout, un haltère dans chaque main le long du corps.', 'Standing, a dumbbell in each hand at your sides.'],
+        ['Monter les épaules vers les oreilles, bras tendus.', 'Raise your shoulders towards your ears, arms straight.'],
+        ['Tenir une seconde en haut, redescendre lentement.', 'Hold a second at the top, lower slowly.'],
+      ],
+      evidence: { level: 'opinion', refs: ['schoenfeld2017vol'], text: ['Volume ; exercice du programme Spartan Workout, choix d’exercice fondé sur l’opinion d’experts.', 'Volume; an exercise of the Spartan Workout program, exercise choice based on expert opinion.'] },
+      demo: false, query: 'dumbbell shrug technique', alternatives: ['barbell-shrug', 'upright-row'], increment: 2,
+    }),
+    E({
+      id: 'upright-row', name: ['Rowing menton', 'Upright row'], muscle: ['Deltoïdes latéraux & trapèzes', 'Side delts & traps'], unit: 'kg', role: 'isolation',
+      groups: { sideDelts: 1, back: 0.5 },
+      cues: [
+        ['Barre ou poulie, prise un peu plus large que les épaules.', 'Barbell or cable, grip slightly wider than your shoulders.'],
+        ['Tirer en menant avec les coudes, jusqu’à hauteur de poitrine, pas plus haut.', 'Pull leading with your elbows, up to chest height, no higher.'],
+        ['Arrêter si l’épaule pince en haut : élévations latérales à la place.', 'Stop if your shoulder pinches at the top: lateral raises instead.'],
+      ],
+      evidence: { level: 'opinion', refs: ['schoenfeld2017vol'], text: ['Volume ; exercice du programme Spartan Workout, choix d’exercice fondé sur l’opinion d’experts.', 'Volume; an exercise of the Spartan Workout program, exercise choice based on expert opinion.'] },
+      demo: false, query: 'wide grip upright row technique', alternatives: ['lateral-raise', 'barbell-shrug'], increment: 2.5,
+    }),
+    E({
+      id: 'arnold-press', name: ['Développé Arnold', 'Arnold press'], muscle: ['Épaules', 'Shoulders'], unit: 'kg/main', role: 'compound',
+      groups: { sideDelts: 0.5, triceps: 0.5 }, requires: ['dumbbells', 'bench'],
+      cues: [
+        ['Assis, haltères devant les épaules, paumes vers soi.', 'Seated, dumbbells in front of your shoulders, palms facing you.'],
+        ['Pousser en tournant les paumes vers l’avant jusqu’en haut.', 'Press while turning your palms forward on the way up.'],
+        ['Redescendre en refaisant la rotation inverse, sans cambrer.', 'Lower while turning back, without arching.'],
+      ],
+      evidence: { level: 'fort', refs: ['haugen2023'], text: ['Poids libres et machines donnent la même hypertrophie.', 'Free weights and machines produce the same hypertrophy.'] },
+      demo: false, query: 'arnold press technique', alternatives: ['db-shoulder-press', 'overhead-press'], increment: 2,
+    }),
+    E({
+      id: 'concentration-curl', name: ['Curl concentration', 'Concentration curl'], muscle: ['Biceps', 'Biceps'], unit: 'kg/main', role: 'isolation',
+      groups: { biceps: 1 }, requires: ['dumbbells', 'bench'],
+      cues: [
+        ['Assis, coude calé contre l’intérieur de la cuisse, un bras à la fois.', 'Seated, elbow braced against your inner thigh, one arm at a time.'],
+        ['Monter sans bouger le coude ni le buste.', 'Curl up without moving your elbow or torso.'],
+        ['Descendre jusqu’au bras presque tendu ; répétitions comptées par bras.', 'Lower until your arm is almost straight; reps count per arm.'],
+      ],
+      evidence: { level: 'faible', refs: ['schoenfeld2017vol'], text: ['Volume ; pas de comparaison d’exercices vérifiée.', 'Volume; no verified exercise comparison.'] },
+      demo: false, query: 'concentration curl technique', alternatives: ['preacher-curl', 'db-curl'], increment: 2,
+    }),
+    E({
+      id: 'skull-crusher', name: ['Barre au front', 'EZ-bar skull crusher'], muscle: ['Triceps', 'Triceps'], unit: 'kg', role: 'isolation',
+      groups: { triceps: 1 },
+      cues: [
+        ['Allongé sur un banc, barre EZ bras tendus au-dessus des épaules.', 'Lying on a bench, EZ bar at arm’s length above your shoulders.'],
+        ['Fléchir les coudes seuls pour amener la barre vers le front ou derrière la tête.', 'Bend only your elbows to bring the bar to your forehead or behind your head.'],
+        ['Coudes fixes et serrés, remonter sans écarter les coudes.', 'Elbows fixed and narrow, press back up without flaring them.'],
+      ],
+      evidence: { level: 'faible', refs: ['maeo2023'], text: ['Bras au-dessus des épaules : le chef long du triceps travaille plus étiré.', 'Arms over the shoulders: the long head of the triceps works more stretched.'] },
+      demo: false, query: 'ez bar skull crusher technique', alternatives: ['db-skull-crusher', 'triceps-overhead-rope'], increment: 2.5,
+    }),
+    E({
+      id: 'db-lunge', name: ['Fentes haltères', 'Dumbbell lunge'], muscle: ['Quadriceps & fessiers', 'Quads & glutes'], unit: 'kg/main', role: 'compound',
+      groups: { quads: 1, glutes: 0.5 }, requires: ['dumbbells'],
+      cues: [
+        ['Un grand pas en avant, haltères le long du corps, buste droit.', 'A long step forward, dumbbells at your sides, torso upright.'],
+        ['Descendre jusqu’au genou arrière près du sol, genou avant au-dessus du pied.', 'Lower until your back knee nears the floor, front knee over your foot.'],
+        ['Repousser sur le talon avant pour revenir ; répétitions comptées par jambe.', 'Push off your front heel to come back; reps count per leg.'],
+      ],
+      evidence: {
+        level: 'modere', refs: ['schoenfeld2017load', 'haugen2023'],
+        text: ['Charge légère ou lourde : hypertrophie similaire si la série finit près de l’échec ; poids libres = machines.', 'Light or heavy load: similar hypertrophy when the set ends close to failure; free weights = machines.'],
+      },
+      demo: false, query: 'dumbbell walking lunge technique', alternatives: ['db-split-squat', 'bulgarian-split-squat'], increment: 2,
+    }),
   ].map((x) => [x.id, x]),
 )
 
@@ -1384,6 +1509,7 @@ const FREE_WEIGHTS = new Set([
   'incline-db-press', 'lateral-raise', 'ez-curl', 'seated-db-curl', 'incline-db-curl', 'romanian-deadlift', 'goblet-squat',
   'db-pullover', 'db-overhead-extension', 'db-hip-thrust', 'glute-bridge',
   'bench-press', 'incline-bench-press', 'close-grip-bench-press', 'barbell-squat', 'barbell-curl', 'overhead-press', 'barbell-row', 'deadlift',
+  'barbell-shrug', 'upright-row', 'skull-crusher',
 ])
 
 /**

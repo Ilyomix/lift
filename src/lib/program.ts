@@ -1,15 +1,20 @@
-// The research-based program (report of 26 Sept 2026) and its calendar engine.
+// The training program (Spartan Workout's gym mass-gain programs, read on 11 Dec 2026) and its
+// calendar engine. Loads, effort, blocks and deloads still follow the research report of 26 Sept 2026.
 import { addDays, diffDays, mondayOf, shiftMonths, todayISO, weekday, isoFromTimestamp, fmtDate } from './date'
 import { fmtLoad, roundTo } from './format'
 import { loadAt } from './gyms'
 import { infoFor, LIBRARY } from './library'
 import { L, lang } from './i18n'
+import { WORKOUT_TYPES } from './types'
 import type {
   AppState, ISODate, Prescription, ReentryInfo, Template, TemplateExercise, TrainingSetup, Workout, WorkoutType,
 } from './types'
 
 export const PROGRAM_ID = 'golgoth-research-2026'
-export const PROGRAM_REVISION = 5
+/** Revision 6: the sessions became Spartan Workout's (spartan-workout.com/program). */
+export const PROGRAM_REVISION = 6
+/** Where the sessions come from. */
+export const PROGRAM_SOURCE = { name: 'Spartan Workout', url: 'https://www.spartan-workout.com/program', read: '2026-12-11' as ISODate }
 /** Program start of the report (26 Sept 2026), for the data it was written for. New users start the week they sign up. */
 export const REPORT_START: ISODate = '2026-09-28'
 /** First logged session of the report's data: the previous program, shown as a foundation phase. */
@@ -40,30 +45,85 @@ export const CUT_WEEKS = 23
 /** Shortest plan accepted, counted from the program start. */
 export const MIN_PLAN_WEEKS = 8
 export const TOTAL_SESSIONS = 220
-export const ROTATION: WorkoutType[] = ['UPPER', 'LOWER', 'PUSH', 'PULL', 'LEGS']
+// ───────────────────────── Programs ─────────────────────────
+// Spartan Workout picks one program per number of sessions a week. Lift follows its gym
+// mass-gain programs for three, four and five days: fewer days run the three-day program,
+// more days the five-day one, its rotation coming round faster.
 
-/** `fr` is the description of the session, in the current language (the property keeps its historical name). */
-export const TYPE_META: Record<WorkoutType, { label: string; fr: string; code: string; minutes: number }> = {
-  UPPER: { label: 'Upper', get fr() { return L('Haut du corps', 'Upper body') }, code: 'UP', minutes: 65 },
-  LOWER: { label: 'Lower', get fr() { return L('Bas du corps', 'Lower body') }, code: 'LO', minutes: 65 },
-  PUSH: { label: 'Push', get fr() { return L('Poussée', 'Push') }, code: 'PS', minutes: 70 },
-  PULL: { label: 'Pull', get fr() { return L('Tirage', 'Pull') }, code: 'PL', minutes: 70 },
-  LEGS: { label: 'Legs', get fr() { return L('Jambes', 'Legs') }, code: 'LG', minutes: 70 },
+export type ProgramDays = 3 | 4 | 5
+export const PROGRAMS: Record<ProgramDays, WorkoutType[]> = {
+  3: ['PUSH', 'PULL', 'LEGS'],
+  4: ['CHEST_4', 'BACK_4', 'LEGS_4', 'ARMS_4'],
+  5: ['CHEST_5', 'BACK_5', 'SHOULDERS_5', 'LEGS_5', 'MIXED_5'],
+}
+/** The full-body session: on top of the rotation, which it does not move. */
+export const EXTRA_TYPES: WorkoutType[] = ['FULL']
+/** Every sheet the program writes: the three programs and the full body. */
+export const SHEET_TYPES: WorkoutType[] = [...PROGRAMS[3], ...PROGRAMS[4], ...PROGRAMS[5], ...EXTRA_TYPES]
+/** Sessions of the earlier program, still valid in the history. */
+export const LEGACY_TYPES: WorkoutType[] = ['UPPER', 'LOWER']
+
+/** Program for a number of training days a week. */
+export function programDaysFor(days: number): ProgramDays {
+  return days <= 3 ? 3 : days >= 5 ? 5 : 4
 }
 
-// ───────────────────────── Fewer than five days ─────────────────────────
-// The plan is written for five sessions a week. Gains follow the weekly number of hard sets
-// per muscle, and at equal volume the number of sessions makes no detectable difference
-// (Pelland 2025, Schoenfeld 2019, Ramos-Campo 2024): with fewer days the rotation stays the
-// same and each session takes the sets of the missing ones. Past about 11 sets for a muscle
-// in one session no further gain is detected (Remmert 2025, a preprint): added sets stop
-// there, and the sets are never scaled for fewer than three days. Below that, and where
-// that ceiling bites, the week holds less than the plan.
+/** Sessions of the program for a number of training days, in order. */
+export function rotationFor(days: number): WorkoutType[] {
+  return PROGRAMS[programDaysFor(days)]
+}
 
-/** Sessions a week the plan is written for. */
-export const PLAN_DAYS = 5
+/** Rotation of the current plan (set by configurePlan() from the weekly schedule). */
+export let ROTATION: WorkoutType[] = PROGRAMS[5]
+
+/** The sheets a lifter works from now: the rotation, then the full body. */
+export function activeSheets(): WorkoutType[] {
+  return [...ROTATION, ...EXTRA_TYPES]
+}
+
+/**
+ * `label` names the session, `fr` describes it, in the current language (the property keeps its
+ * historical name). `minutes` is the length of the session as the program writes it.
+ */
+export const TYPE_META: Record<WorkoutType, { label: string; fr: string; code: string; minutes: number }> = {
+  PUSH: { label: 'Push', get fr() { return L('Pectoraux · épaules · triceps', 'Chest · shoulders · triceps') }, code: 'PS', get minutes() { return planMinutes('PUSH') } },
+  PULL: { label: 'Pull', get fr() { return L('Dos · biceps · abdos', 'Back · biceps · abs') }, code: 'PL', get minutes() { return planMinutes('PULL') } },
+  LEGS: { label: 'Legs', get fr() { return L('Quadriceps · ischios · mollets', 'Quads · hamstrings · calves') }, code: 'LG', get minutes() { return planMinutes('LEGS') } },
+  CHEST_4: { get label() { return L('Pecs & triceps', 'Chest & triceps') }, get fr() { return L('Séance 1 sur 4', 'Workout 1 of 4') }, get code() { return L('PT', 'CT') }, get minutes() { return planMinutes('CHEST_4') } },
+  BACK_4: { get label() { return L('Dos & biceps', 'Back & biceps') }, get fr() { return L('Séance 2 sur 4', 'Workout 2 of 4') }, get code() { return L('DB', 'BB') }, get minutes() { return planMinutes('BACK_4') } },
+  LEGS_4: { get label() { return L('Jambes & épaules', 'Legs & shoulders') }, get fr() { return L('Séance 3 sur 4', 'Workout 3 of 4') }, get code() { return L('JE', 'LS') }, get minutes() { return planMinutes('LEGS_4') } },
+  ARMS_4: { get label() { return L('Ischios, dos & bras', 'Hamstrings, back & arms') }, get fr() { return L('Séance 4 sur 4', 'Workout 4 of 4') }, get code() { return L('IB', 'HA') }, get minutes() { return planMinutes('ARMS_4') } },
+  CHEST_5: { get label() { return L('Pecs & triceps', 'Chest & triceps') }, get fr() { return L('Séance 1 sur 5', 'Workout 1 of 5') }, get code() { return L('PT', 'CT') }, get minutes() { return planMinutes('CHEST_5') } },
+  BACK_5: { get label() { return L('Dos & biceps', 'Back & biceps') }, get fr() { return L('Séance 2 sur 5', 'Workout 2 of 5') }, get code() { return L('DB', 'BB') }, get minutes() { return planMinutes('BACK_5') } },
+  SHOULDERS_5: { get label() { return L('Épaules & triceps', 'Shoulders & triceps') }, get fr() { return L('Séance 3 sur 5', 'Workout 3 of 5') }, get code() { return L('ÉT', 'ST') }, get minutes() { return planMinutes('SHOULDERS_5') } },
+  LEGS_5: { get label() { return L('Jambes', 'Legs') }, get fr() { return L('Séance 4 sur 5', 'Workout 4 of 5') }, get code() { return L('JA', 'LG') }, get minutes() { return planMinutes('LEGS_5') } },
+  MIXED_5: { get label() { return L('Pecs, dos & bras', 'Chest, back & arms') }, get fr() { return L('Séance 5 sur 5', 'Workout 5 of 5') }, get code() { return L('PD', 'CB') }, get minutes() { return planMinutes('MIXED_5') } },
+  FULL: { label: 'Full body', get fr() { return L('Tout le corps · en plus de la rotation', 'Whole body · on top of the rotation') }, code: 'FB', get minutes() { return planMinutes('FULL') } },
+  UPPER: { label: 'Upper', get fr() { return L('Haut du corps', 'Upper body') }, code: 'UP', minutes: 65 },
+  LOWER: { label: 'Lower', get fr() { return L('Bas du corps', 'Lower body') }, code: 'LO', minutes: 65 },
+}
+
+/** Minutes a set takes, rest included (the earlier program's sessions: about 2.5 min a set). */
+const MINUTES_PER_SET = 2.5
+
+/** Length of a session as the program writes it, rounded to 5 min. */
+function planMinutes(type: WorkoutType): number {
+  const sets = PLAN[type].reduce((a, item) => a + item.sets, 0)
+  return Math.round((SESSION_OVERHEAD_MIN + sets * MINUTES_PER_SET) / 5) * 5
+}
+
+// ───────────────────────── Fewer days than the program ─────────────────────────
+// Each program is written for its number of days. Below three days the three-day program runs
+// on fewer days: its rotation spreads out, and with "Longer sessions" each session takes the
+// sets of the missing ones. Gains follow the weekly number of hard sets per muscle, and at equal
+// volume the number of sessions makes no detectable difference (Pelland 2025, Schoenfeld 2019,
+// Ramos-Campo 2024). Past about 11 sets for a muscle in one session no further gain is detected
+// (Remmert 2025, a preprint): added sets stop there.
+
+/** Sessions a week the current program is written for (set by configurePlan()). */
+export let PLAN_DAYS: ProgramDays = 5
 /** Fewest days the sets are scaled for. */
-const MIN_SCALED_DAYS = 3
+const MIN_SCALED_DAYS = 2
 /** Sets for one muscle in one session (direct 1, indirect 0.5) past which adding sets is not worth it. */
 export const SESSION_MUSCLE_CAP = 11
 /** Warm-up and moving between stations, in the length of a session (minutes). */
@@ -71,14 +131,15 @@ export const SESSION_OVERHEAD_MIN = 12
 
 // Set by configurePlan() from the weekly schedule and the user's choice (ES module live bindings).
 /** Training days per week. */
-export let WEEK_DAYS = PLAN_DAYS
-/** Whether a week of fewer than five sessions keeps the plan's weekly volume (longer sessions). */
+export let WEEK_DAYS = 5
+/** Whether a week of fewer days than the program keeps its weekly volume (longer sessions). */
 export let KEEP_WEEKLY_VOLUME = true
 
-/** Sets multiplier for a number of training days: 1 from five days, 5/4 at four, 5/3 at three or fewer. */
+/** Sets multiplier for a number of training days: 1 from the program's own days, 3/2 below three days. */
 export function daysFactorFor(days: number, keep = true): number {
-  if (!keep || days >= PLAN_DAYS) return 1
-  return PLAN_DAYS / Math.max(MIN_SCALED_DAYS, days)
+  const plan = programDaysFor(days)
+  if (!keep || days >= plan) return 1
+  return plan / Math.max(MIN_SCALED_DAYS, days)
 }
 
 /** Sets multiplier of the current plan. */
@@ -171,9 +232,9 @@ export function sessionMinutes(type: WorkoutType, sets: number, pace?: number | 
   return Math.max(15, Math.round((SESSION_OVERHEAD_MIN + ((base - SESSION_OVERHEAD_MIN) * sets) / planned) / 5) * 5)
 }
 
-/** Mon UPPER · Tue LOWER · Wed rest · Thu PUSH · Fri PULL · Sat LEGS · Sun rest */
+/** Five days, the five-day program: Mon · Tue · Wed rest · Thu · Fri · Sat · Sun rest */
 export const DEFAULT_SCHEDULE: Record<number, WorkoutType | null> = {
-  0: null, 1: 'UPPER', 2: 'LOWER', 3: null, 4: 'PUSH', 5: 'PULL', 6: 'LEGS',
+  0: null, 1: 'CHEST_5', 2: 'BACK_5', 3: null, 4: 'SHOULDERS_5', 5: 'LEGS_5', 6: 'MIXED_5',
 }
 
 // ───────────────────────── Phases & periods ─────────────────────────
@@ -355,7 +416,7 @@ export function buildPeriods(
     p.priorityFromWeek = 1
     p.calves = true
     p.note = i === 0
-      ? L('Début de la sèche. Volume du bloc précédent maintenu, mollets à 12 séries.', 'Start of the cut. Volume of the previous block kept, calves at 12 sets.')
+      ? L('Début de la sèche. Volume du bloc précédent maintenu, +1 série de mollets.', 'Start of the cut. Volume of the previous block kept, +1 set of calves.')
       : i === 1
         ? L('Garder les charges : c’est le signal principal de préservation musculaire.', 'Keep your loads: it’s the main signal that muscle is being preserved.')
         : L('Si la récupération baisse : −20 % de volume, intensité maintenue.', 'If recovery drops: −20% volume, intensity kept.')
@@ -479,7 +540,9 @@ export function configurePlan(
   priorities: string | null | undefined = null,
   origin: { start?: ISODate | null; foundation?: ISODate | null; maintenance?: boolean; today?: ISODate; days?: number; keepVolume?: boolean } = { start: REPORT_START, foundation: REPORT_FOUNDATION },
 ): void {
-  WEEK_DAYS = typeof origin.days === 'number' && origin.days >= 1 ? Math.min(7, Math.round(origin.days)) : PLAN_DAYS
+  WEEK_DAYS = typeof origin.days === 'number' && origin.days >= 1 ? Math.min(7, Math.round(origin.days)) : 5
+  PLAN_DAYS = programDaysFor(WEEK_DAYS)
+  ROTATION = PROGRAMS[PLAN_DAYS]
   KEEP_WEEKLY_VOLUME = origin.keepVolume !== false
   const start = origin.start && /^\d{4}-\d{2}-\d{2}$/.test(origin.start) ? origin.start : REPORT_START
   const foundation = origin.foundation && origin.foundation < start ? origin.foundation : null
@@ -703,7 +766,7 @@ export function prescribeSession(exercises: TemplateExercise[], date: ISODate, r
   return exercises.map((ex, i) => {
     const notes: string[] = []
     const priority = extra[i].priority === 'set' ? (ex.focus ? L('zone prioritaire', 'priority area') : L('muscle prioritaire', 'priority muscle')) : null
-    const calves = extra[i].calves ? L('mollets à 12 séries/semaine', 'calves at 12 sets/week') : null
+    const calves = extra[i].calves ? L('mollets', 'calves') : null
     if (extra[i].priority === 'hold') notes.push(L('Série prioritaire en attente : pas de progression en début de bloc', 'Priority set on hold: no progress early in the block'))
     if (factor === 1) {
       for (const why of [priority, calves]) if (why) notes.push(L(`+1 série (${why})`, `+1 set (${why})`))
@@ -762,7 +825,7 @@ export function prescribe(ex: TemplateExercise, date: ISODate, reentry: ReentryI
   return prescribeSession([ex], date, reentry, gymId, workouts, today)[0]
 }
 
-// ───────────────────────── Research templates ─────────────────────────
+// ───────────────────────── Program sheets ─────────────────────────
 
 interface PlanItem {
   id: string
@@ -776,57 +839,176 @@ interface PlanItem {
   tag?: 'priority' | 'calves'
 }
 
-// Revisions 4 and 5: the report left abs, calves and rear delts at 6 weekly sets, under the 10 its
-// own volume rule starts at. They come to 10: abs and calves over three sessions rather than two
-// (4 + 3 + 3), rear delts with 4 + 3 direct sets on top of their share of the rows. At equal weekly
-// volume the split changes nothing for growth, and no exercise runs to five sets in a row.
+/** Abs and obliques: one minute of rest in the program. */
+const CORE = new Set(['ab-wheel', 'db-side-bend', 'russian-twist', 'oblique-crunch', 'roman-chair-abs', 'cable-crunch', 'hanging-leg-raise', 'reverse-crunch', 'crunch'])
+
+/**
+ * A line of a Spartan session: its sets and reps as the program gives them. The program rests
+ * 1–2 min between sets (1 min on abs): 2 min on compound lifts, 1 min 30 on isolation. Its sets
+ * end 0 to 4 reps short of failure; Lift keeps its own effort targets within that (1–2 reps in
+ * reserve on compound lifts, 0–1 on isolation, by week of the block).
+ */
+function sp(id: string, sets: number, reps: [number, number], note?: [string, string]): PlanItem {
+  const compound = LIBRARY[id]?.role === 'compound'
+  return { id, sets, reps, rir: compound ? '1–2' : '0–1', rest: CORE.has(id) ? 60 : compound ? 120 : 90, ...(note ? { note } : {}) }
+}
+
+/**
+ * Lift's extra set, on top of the program: with no zone chosen, the lateral raises, the chest fly
+ * and the row of each program take it from block 2 (side delts, chest, upper back); the standing
+ * calf raise takes the calves' set from block 3.
+ */
+const priority = (item: PlanItem): PlanItem => ({ ...item, tag: 'priority' })
+const calves = (item: PlanItem): PlanItem => ({ ...item, tag: 'calves' })
+
+const OR_PULL_UPS: [string, string] = ['Ou tractions.', 'Or pull-ups.']
+const INCLINE: [string, string] = ['Barre ou haltères.', 'Barbell or dumbbells.']
+/** The program writes 15 reps: 12–15 gives the load a range to move in. */
+const AB_WHEEL: [string, string] = ['Le programme vise 15 répétitions.', 'The program aims for 15 reps.']
+const PER_SIDE: [string, string] = ['15 répétitions par côté au programme.', '15 reps per side in the program.']
+
+/**
+ * Spartan Workout's gym mass-gain programs ("Programme prise de masse en 3, 4 et 5 jours") and
+ * its one-session full body ("Programme hypertrophie en 1 séance"), exercise for exercise. Where
+ * the program names an exercise Lift has under another name, Lift's is used: "Extensions triceps"
+ * is the rope pushdown (the site's own alternative: triceps extension at the cable), "Tirage au
+ * visage" the face pull, "Pompes diamants" the close-grip push-up, "Tirage horizontal en
+ * unilatéral" the one-arm row.
+ */
 export const PLAN: Record<WorkoutType, PlanItem[]> = {
-  UPPER: [
-    { id: 'chest-press', sets: 3, reps: [6, 10], rir: '1–2', rest: 150 },
-    { id: 'lat-pulldown', sets: 3, reps: [8, 12], rir: '1–2', rest: 120 },
-    { id: 'incline-db-press', sets: 2, reps: [8, 12], rir: '1–2', rest: 120 },
-    { id: 'low-cable-row', sets: 3, reps: [8, 12], rir: '1–2', rest: 120 },
-    { id: 'lateral-raise', sets: 3, reps: [12, 20], rir: '0–1', rest: 90, tag: 'priority', note: ['Haltères ou poulie.', 'Dumbbells or cable.'] },
-    { id: 'triceps-overhead-rope', sets: 2, reps: [10, 15], rir: '0–1', rest: 90 },
-    { id: 'ez-curl', sets: 2, reps: [8, 12], rir: '0–1', rest: 90 },
-    { id: 'dips', sets: 2, reps: [8, 12], rir: '1–2', rest: 90, note: ['Si les épaules sont OK, sinon pushdown corde.', 'If your shoulders are OK; otherwise rope pushdown.'] },
-  ],
-  LOWER: [
-    { id: 'leg-press', sets: 3, reps: [8, 12], rir: '1–2', rest: 150, note: ['Amplitude profonde.', 'Deep range of motion.'] },
-    { id: 'leg-curl', sets: 3, reps: [10, 15], rir: '0–1', rest: 90 },
-    { id: 'hip-thrust', sets: 3, reps: [8, 12], rir: '1–2', rest: 120, note: ['Machine ou barre.', 'Machine or barbell.'] },
-    { id: 'leg-extension', sets: 3, reps: [10, 15], rir: '0–1', rest: 90, note: ['Insister sur le bas du mouvement.', 'Focus on the bottom of the movement.'] },
-    { id: 'calf-press', sets: 3, reps: [10, 15], rir: '0–1', rest: 90, tag: 'calves', note: ['Ou mollets debout. Pause 1–2 s en étirement.', 'Or standing calf raise. 1–2 s pause in the stretch.'] },
-    { id: 'roman-chair-abs', sets: 4, reps: [10, 15], rir: '0–1', rest: 75, note: ['Ou crunch poulie.', 'Or cable crunch.'] },
-  ],
+  // 3 days — Séance 1 : Pectoraux, Épaules, Triceps
   PUSH: [
-    { id: 'incline-db-press', sets: 3, reps: [6, 10], rir: '1–2', rest: 150 },
-    { id: 'shoulder-press-machine', sets: 2, reps: [8, 12], rir: '1–2', rest: 120 },
-    { id: 'pec-deck', sets: 3, reps: [10, 15], rir: '0–1', rest: 90, tag: 'priority', note: ['Ou écarté poulie. Étirement contrôlé.', 'Or cable fly. Controlled stretch.'] },
-    { id: 'cable-lateral-raise', sets: 4, reps: [12, 20], rir: '0–1', rest: 90 },
-    { id: 'reverse-pec-deck', sets: 3, reps: [12, 20], rir: '0–1', rest: 75 },
-    { id: 'triceps-overhead-rope', sets: 3, reps: [10, 15], rir: '0–1', rest: 90 },
-    { id: 'triceps-rope', sets: 2, reps: [10, 15], rir: '0–1', rest: 90 },
-    { id: 'standing-calf-raise', sets: 3, reps: [10, 15], rir: '0–1', rest: 90 },
+    sp('bench-press', 4, [8, 12]),
+    sp('incline-bench-press', 4, [8, 12], INCLINE),
+    sp('overhead-press', 4, [8, 12]),
+    priority(sp('lateral-raise', 3, [8, 15])),
+    sp('dips', 4, [8, 15]),
+    sp('triceps-rope', 3, [8, 15]),
+    sp('face-pull', 3, [8, 12]),
+    sp('push-up', 3, [12, 15]),
   ],
+  // 3 days — Séance 2 : Dos, Biceps
   PULL: [
-    { id: 'lat-pulldown', sets: 3, reps: [6, 10], rir: '1–2', rest: 150, note: ['Prise neutre ou large.', 'Neutral or wide grip.'] },
-    { id: 'chest-supported-row', sets: 3, reps: [8, 12], rir: '1–2', rest: 120, tag: 'priority' },
-    { id: 'cable-pullover', sets: 2, reps: [10, 15], rir: '0–1', rest: 90, note: ['Ou tirage unilatéral.', 'Or single-arm pulldown.'] },
-    { id: 'reverse-pec-deck', sets: 4, reps: [12, 20], rir: '0–1', rest: 75, superset: true, note: ['En superset avec les élévations latérales.', 'Superset with the lateral raises.'] },
-    { id: 'lateral-raise', sets: 3, reps: [12, 20], rir: '0–1', rest: 75 },
-    { id: 'preacher-curl', sets: 3, reps: [8, 12], rir: '0–1', rest: 90, note: ['Ou curl haltères assis.', 'Or seated dumbbell curl.'] },
-    { id: 'roman-chair-abs', sets: 3, reps: [10, 15], rir: '0–1', rest: 60 },
+    sp('lat-pulldown', 4, [8, 12], OR_PULL_UPS),
+    sp('deadlift', 4, [8, 12]),
+    priority(sp('barbell-row', 4, [8, 12])),
+    sp('barbell-shrug', 4, [8, 12]),
+    sp('barbell-curl', 4, [8, 12]),
+    sp('hammer-curl', 3, [8, 15]),
+    sp('concentration-curl', 3, [8, 15]),
+    sp('ab-wheel', 4, [12, 15], AB_WHEEL),
+    sp('db-side-bend', 4, [12, 15], PER_SIDE),
   ],
+  // 3 days — Séance 3 : Quadriceps, Ischio-jambiers, Mollets
   LEGS: [
-    { id: 'hack-squat', sets: 3, reps: [6, 10], rir: '1–2', rest: 150, note: ['Ou Smith squat, ou presse pieds bas.', 'Or Smith squat, or leg press with feet low.'] },
-    { id: 'romanian-deadlift', sets: 3, reps: [8, 10], rir: '2', rest: 150 },
-    { id: 'leg-extension', sets: 3, reps: [10, 15], rir: '0–1', rest: 90 },
-    { id: 'leg-curl', sets: 3, reps: [10, 15], rir: '0–1', rest: 90, note: ['Assis, ou allongé pour varier.', 'Seated, or lying for variety.'] },
-    { id: 'back-extension-45', sets: 2, reps: [10, 15], rir: '1', rest: 90, note: ['Orientée fessiers.', 'Glute-focused.'] },
-    { id: 'standing-calf-raise', sets: 4, reps: [10, 15], rir: '0–1', rest: 90, tag: 'calves' },
-    { id: 'roman-chair-abs', sets: 3, reps: [10, 15], rir: '0–1', rest: 60 },
+    sp('barbell-squat', 4, [8, 12]),
+    sp('leg-press', 4, [8, 12]),
+    sp('leg-curl', 3, [8, 15]),
+    sp('leg-extension', 3, [8, 15]),
+    calves(sp('standing-calf-raise', 4, [8, 12])),
+    sp('seated-calf-raise', 4, [8, 12]),
   ],
+  // 4 days — Séance 1 : Pectoraux, Triceps
+  CHEST_4: [
+    sp('bench-press', 4, [8, 12]),
+    sp('incline-bench-press', 4, [8, 12], INCLINE),
+    priority(sp('db-fly', 3, [8, 15])),
+    sp('dips', 3, [10, 15]),
+    sp('triceps-rope', 3, [8, 15]),
+    sp('skull-crusher', 3, [8, 15]),
+  ],
+  // 4 days — Séance 2 : Dos, Biceps
+  BACK_4: [
+    sp('lat-pulldown', 4, [8, 12], OR_PULL_UPS),
+    priority(sp('barbell-row', 4, [8, 12])),
+    sp('barbell-shrug', 4, [8, 12]),
+    sp('barbell-curl', 4, [8, 15]),
+    sp('hammer-curl', 4, [8, 15]),
+    sp('ab-wheel', 4, [12, 15], AB_WHEEL),
+    sp('db-side-bend', 4, [12, 15], PER_SIDE),
+  ],
+  // 4 days — Séance 3 : Jambes (quadriceps et mollets), Épaules
+  LEGS_4: [
+    sp('barbell-squat', 4, [8, 12]),
+    sp('leg-press', 4, [8, 12]),
+    sp('leg-extension', 4, [8, 15]),
+    sp('overhead-press', 4, [8, 12]),
+    priority(sp('lateral-raise', 4, [8, 15])),
+    sp('face-pull', 4, [8, 12]),
+    calves(sp('standing-calf-raise', 4, [8, 12])),
+    sp('seated-calf-raise', 4, [8, 12]),
+  ],
+  // 4 days — Séance 4 : Jambes (ischio-jambiers), Dos, Triceps, Biceps
+  ARMS_4: [
+    sp('deadlift', 4, [8, 12]),
+    sp('leg-curl', 4, [8, 12]),
+    sp('dips', 3, [10, 15]),
+    sp('triceps-rope', 5, [8, 15]),
+    sp('hammer-curl', 5, [8, 15]),
+    sp('barbell-curl', 4, [8, 15]),
+    sp('ab-wheel', 4, [12, 15], AB_WHEEL),
+  ],
+  // 5 days — Séance 1 : Pectoraux, Triceps
+  CHEST_5: [
+    sp('bench-press', 4, [8, 12]),
+    sp('incline-bench-press', 4, [8, 12], INCLINE),
+    priority(sp('db-fly', 4, [8, 12])),
+    sp('dips', 4, [10, 15]),
+    sp('triceps-rope', 4, [8, 15]),
+    sp('ab-wheel', 4, [12, 15], AB_WHEEL),
+  ],
+  // 5 days — Séance 2 : Dos, Biceps
+  BACK_5: [
+    sp('lat-pulldown', 4, [8, 12], OR_PULL_UPS),
+    sp('deadlift', 5, [8, 12]),
+    priority(sp('barbell-row', 4, [8, 12])),
+    sp('low-cable-row', 3, [8, 12]),
+    sp('hammer-curl', 4, [8, 15]),
+    sp('preacher-curl', 3, [8, 15]),
+    sp('face-pull', 3, [8, 12]),
+  ],
+  // 5 days — Séance 3 : Épaules, Triceps
+  SHOULDERS_5: [
+    sp('overhead-press', 4, [8, 12]),
+    priority(sp('lateral-raise', 4, [8, 15])),
+    sp('face-pull', 4, [8, 12]),
+    sp('triceps-rope', 4, [8, 15]),
+    sp('dips', 3, [10, 15]),
+    sp('close-grip-push-up', 3, [12, 15], ['Mains en diamant.', 'Hands in a diamond.']),
+  ],
+  // 5 days — Séance 4 : Quadriceps, Ischio-jambiers
+  LEGS_5: [
+    sp('barbell-squat', 4, [8, 12]),
+    sp('leg-press', 4, [8, 12]),
+    sp('leg-curl', 4, [8, 12]),
+    sp('leg-extension', 3, [8, 12]),
+    sp('db-lunge', 3, [8, 12]),
+    calves(sp('standing-calf-raise', 4, [8, 12])),
+  ],
+  // 5 days — Séance 5 : Pectoraux, Dos, Triceps, Biceps
+  MIXED_5: [
+    sp('lat-pulldown', 4, [8, 12], ['Tractions ou tirage vertical.', 'Pull-ups or lat pulldown.']),
+    sp('one-arm-db-row', 4, [8, 12], ['Un bras à la fois, ou à la poulie basse.', 'One arm at a time, or at a low cable.']),
+    sp('cable-fly', 4, [8, 12]),
+    sp('barbell-curl', 4, [8, 15]),
+    sp('triceps-rope', 4, [8, 15]),
+    sp('ab-wheel', 4, [12, 15], AB_WHEEL),
+    sp('db-side-bend', 4, [12, 15], PER_SIDE),
+  ],
+  // One session — Full body
+  FULL: [
+    sp('bench-press', 5, [8, 12]),
+    sp('lat-pulldown', 4, [8, 12], ['Ou tractions pronation.', 'Or overhand pull-ups.']),
+    sp('deadlift', 5, [8, 12]),
+    sp('barbell-squat', 5, [8, 12]),
+    sp('overhead-press', 5, [8, 12]),
+    sp('dips', 4, [10, 15]),
+    sp('barbell-curl', 4, [8, 15]),
+    sp('ab-wheel', 4, [12, 15], AB_WHEEL),
+  ],
+  // The earlier program: no sheet any more.
+  UPPER: [],
+  LOWER: [],
 }
 
 /** Program note of an exercise in a gym session (the report's wording), in the current language. */
@@ -837,37 +1019,58 @@ export function planNote(type: WorkoutType, exerciseId: string): string | undefi
 }
 
 // ───────────────────────── Home training ─────────────────────────
-// Each gym exercise of the report has home versions, best first; the first one the
+// Each gym exercise of the program has home versions, best first; the first one the
 // equipment allows is used. Body weight is always available; a slot with no possible
 // version is dropped (the rest of the session keeps its volume).
 
 export const HOME_SLOTS: Record<string, string[]> = {
+  'bench-press': ['db-bench-press', 'db-floor-press', 'push-up'],
+  'incline-bench-press': ['incline-db-press', 'feet-elevated-push-up', 'push-up'],
   'chest-press': ['db-bench-press', 'db-floor-press', 'push-up'],
   'incline-db-press': ['incline-db-press', 'feet-elevated-push-up', 'push-up'],
+  'db-fly': ['db-fly', 'band-fly', 'push-up'],
+  'cable-fly': ['db-fly', 'band-fly', 'push-up'],
   'pec-deck': ['db-fly', 'band-fly', 'push-up'],
+  'push-up': ['push-up'],
   dips: ['close-grip-push-up', 'push-up'],
+  'close-grip-push-up': ['close-grip-push-up'],
   'lat-pulldown': ['pull-up', 'band-pulldown', 'one-arm-db-row', 'inverted-row'],
+  'barbell-row': ['one-arm-db-row', 'band-row', 'inverted-row', 'doorframe-row'],
+  'one-arm-db-row': ['one-arm-db-row', 'band-row', 'inverted-row', 'doorframe-row'],
   'low-cable-row': ['one-arm-db-row', 'band-row', 'inverted-row', 'doorframe-row'],
   'chest-supported-row': ['one-arm-db-row', 'band-row', 'inverted-row', 'doorframe-row'],
   'cable-pullover': ['db-pullover', 'band-straight-arm-pulldown'],
+  'barbell-shrug': ['db-shrug'],
+  'face-pull': ['db-rear-delt-fly', 'band-pull-apart', 'prone-y-raise'],
   'reverse-pec-deck': ['db-rear-delt-fly', 'band-pull-apart', 'prone-y-raise'],
+  'overhead-press': ['db-shoulder-press', 'arnold-press', 'pike-push-up'],
   'shoulder-press-machine': ['db-shoulder-press', 'pike-push-up'],
   'lateral-raise': ['lateral-raise', 'band-lateral-raise'],
   'cable-lateral-raise': ['lateral-raise', 'band-lateral-raise'],
-  'triceps-overhead-rope': ['db-overhead-extension', 'band-overhead-extension', 'close-grip-push-up'],
   'triceps-rope': ['band-pushdown', 'db-skull-crusher', 'close-grip-push-up'],
+  'skull-crusher': ['db-skull-crusher', 'band-overhead-extension', 'close-grip-push-up'],
+  'triceps-overhead-rope': ['db-overhead-extension', 'band-overhead-extension', 'close-grip-push-up'],
+  'barbell-curl': ['db-curl', 'band-curl', 'chin-up'],
   'ez-curl': ['db-curl', 'band-curl', 'chin-up'],
+  'hammer-curl': ['hammer-curl', 'db-curl', 'band-curl'],
+  'concentration-curl': ['concentration-curl', 'db-curl', 'band-curl'],
   'preacher-curl': ['incline-db-curl', 'db-curl', 'band-curl', 'chin-up'],
+  'barbell-squat': ['goblet-squat', 'bulgarian-split-squat'],
   'leg-press': ['goblet-squat', 'bulgarian-split-squat'],
   'hack-squat': ['bulgarian-split-squat', 'goblet-squat'],
+  'db-lunge': ['db-lunge', 'bulgarian-split-squat'],
   'leg-extension': ['sissy-squat'],
   'leg-curl': ['sliding-leg-curl', 'nordic-curl'],
+  deadlift: ['db-romanian-deadlift', 'single-leg-rdl'],
   'romanian-deadlift': ['db-romanian-deadlift', 'single-leg-rdl'],
   'hip-thrust': ['db-hip-thrust', 'single-leg-hip-thrust'],
   'back-extension-45': ['single-leg-hip-thrust'],
   'calf-press': ['single-leg-calf-raise'],
   'standing-calf-raise': ['single-leg-calf-raise'],
+  'seated-calf-raise': ['single-leg-calf-raise'],
+  'ab-wheel': ['hanging-leg-raise', 'reverse-crunch', 'crunch'],
   'roman-chair-abs': ['hanging-leg-raise', 'reverse-crunch', 'crunch'],
+  'db-side-bend': ['db-side-bend', 'russian-twist', 'oblique-crunch'],
 }
 
 /** Whether the equipment allows an exercise (gym machines never do). */
@@ -933,19 +1136,24 @@ export function nextTargetText(ex: Pick<TemplateExercise, 'unit' | 'target'>): s
   return L(`${fmtLoad(weight, ex.unit)} · viser ${sets} × ${minReps}–${maxReps} répétitions propres, puis augmenter.`, `${fmtLoad(weight, ex.unit)} · aim for ${sets} × ${minReps}–${maxReps} clean reps, then go heavier.`)
 }
 
-/** Builds the research program, carrying loads and machine-setup notes over from the previous templates. */
-export function buildResearchTemplates(
+/**
+ * Builds every sheet of the program (the three, four and five-day programs and the full body),
+ * carrying loads and machine-setup notes over from the previous templates. Sessions of the
+ * earlier program get an empty sheet: they only name sessions already logged.
+ */
+export function buildProgramTemplates(
   old?: Partial<Record<WorkoutType, Template>>,
   workouts: Workout[] = [],
   setup: TrainingSetup = { place: 'gym', equipment: [] },
 ): Record<WorkoutType, Template> {
   const out = {} as Record<WorkoutType, Template>
   const oldAll = Object.values(old ?? {}).flatMap((t) => t?.exercises ?? [])
-  for (const type of ROTATION) {
+  for (const type of SHEET_TYPES) {
     const exercises: TemplateExercise[] = sessionItems(type, setup).map((item) =>
       sheetExercise(item, old?.[type]?.exercises.find((e) => e.exerciseId === item.id) ?? oldAll.find((e) => e.exerciseId === item.id), workouts))
     out[type] = { type, label: TYPE_META[type].label, configured: true, exercises }
   }
+  for (const type of LEGACY_TYPES) out[type] = { type, label: TYPE_META[type].label, configured: false, exercises: [] }
   return out
 }
 
@@ -972,81 +1180,18 @@ function sheetExercise(item: PlanItem, carried: TemplateExercise | undefined, wo
   return ex
 }
 
-/** What a revision changed in the sheets: the sets an exercise went from and to, or a slot it added (from null). */
-type SheetChange = { type: WorkoutType; id: string; from: number | null; to: number }
-const REVISIONS: Record<number, SheetChange[]> = {
-  // Abs, calves and rear delts to 10 weekly sets, on the two sessions they had (plus rear delts on Push).
-  4: [
-    { type: 'LOWER', id: 'calf-press', from: 3, to: 5 },
-    { type: 'LOWER', id: 'roman-chair-abs', from: 3, to: 5 },
-    { type: 'PUSH', id: 'reverse-pec-deck', from: null, to: 2 },
-    { type: 'PULL', id: 'reverse-pec-deck', from: 3, to: 5 },
-    { type: 'PULL', id: 'roman-chair-abs', from: 3, to: 5 },
-    { type: 'LEGS', id: 'standing-calf-raise', from: 3, to: 5 },
-  ],
-  // The same 10 sets over three sessions: nothing at five sets in a row.
-  5: [
-    { type: 'LOWER', id: 'calf-press', from: 5, to: 3 },
-    { type: 'LOWER', id: 'roman-chair-abs', from: 5, to: 4 },
-    { type: 'PUSH', id: 'reverse-pec-deck', from: 2, to: 3 },
-    { type: 'PULL', id: 'reverse-pec-deck', from: 5, to: 4 },
-    { type: 'PULL', id: 'roman-chair-abs', from: 5, to: 3 },
-    { type: 'LEGS', id: 'standing-calf-raise', from: 5, to: 4 },
-    { type: 'PUSH', id: 'standing-calf-raise', from: null, to: 3 },
-    { type: 'LEGS', id: 'roman-chair-abs', from: null, to: 3 },
-  ],
-}
-
-/**
- * Brings sheets written by an earlier revision of the program to the current one, one revision
- * after the other, touching only what each changed: an exercise still at the sets the plan gave
- * it takes the new number (a number the lifter or the coach changed is left alone), and a new
- * slot is added where the plan puts it. Everything else — loads, notes, replaced exercises,
- * priorities — stays.
- */
-export function upgradeSheets(
-  templates: Record<WorkoutType, Template>,
-  revision: number,
-  setup: TrainingSetup = { place: 'gym', equipment: [] },
-  workouts: Workout[] = [],
-): Record<WorkoutType, Template> {
-  const out = { ...templates }
-  const all = Object.values(templates).flatMap((t) => t?.exercises ?? [])
-  const changes = Object.entries(REVISIONS).filter(([n]) => Number(n) > revision).sort(([a], [b]) => Number(a) - Number(b)).flatMap(([, list]) => list)
-  for (const change of changes) {
-    const tpl = out[change.type]
-    const index = PLAN[change.type].findIndex((p) => p.id === change.id)
-    const item = PLAN[change.type][index]
-    if (!tpl || !item) continue
-    // The gym exercise or any of its home versions.
-    const ids = [change.id, ...(HOME_SLOTS[change.id] ?? [])]
-    if (change.from !== null) {
-      const at = tpl.exercises.findIndex((e) => ids.includes(e.exerciseId) && e.target.sets === change.from)
-      if (at < 0) continue
-      const ex = { ...tpl.exercises[at], target: { ...tpl.exercises[at].target, sets: change.to } }
-      ex.nextTarget = nextTargetText(ex)
-      out[change.type] = { ...tpl, exercises: tpl.exercises.map((e, i) => (i === at ? ex : e)) }
-    } else {
-      const id = setup.place === 'gym' ? change.id : (HOME_SLOTS[change.id] ?? []).find((c) => doableAt(c, setup) && !tpl.exercises.some((e) => e.exerciseId === c))
-      if (!id || tpl.exercises.some((e) => ids.includes(e.exerciseId))) continue
-      const ex = sheetExercise({ ...item, id, sets: change.to, ...(id === change.id ? {} : { reps: LIBRARY[id].reps ?? item.reps, note: undefined }) }, all.find((e) => e.exerciseId === id), workouts)
-      const at = Math.min(index, tpl.exercises.length)
-      out[change.type] = { ...tpl, exercises: [...tpl.exercises.slice(0, at), ex, ...tpl.exercises.slice(at)] }
-    }
-  }
-  return out
-}
-
 // ───────────────────────── A week of sessions ─────────────────────────
 
-/** What a week of `days` sessions looks like: sets and length of the sessions, share of the plan's weekly volume. */
+/** What a week of `days` sessions looks like: sets and length of the sessions, share of the program's weekly volume. */
 export interface WeekShape {
   days: number
+  /** Sessions a week of the program these days run. */
+  program: ProgramDays
   /** Sets multiplier applied to each session. */
   factor: number
-  /** Weekly sets against the plan at five days (1 = the plan). */
+  /** Weekly sets against the program at its own number of days (1 = the program). */
   share: number
-  /** Fewest and most sets among the five sessions. */
+  /** Fewest and most sets among the sessions of the program. */
   sets: [number, number]
   /** Shortest and longest session, in minutes. */
   minutes: [number, number]
@@ -1059,21 +1204,22 @@ export function sessionSlots(exercises: TemplateExercise[]): SessionSlot[] {
 
 /** The sessions as weekShape() reads them: from the user's sheets… */
 export function templateSets(templates: Record<WorkoutType, Template>): Record<WorkoutType, SessionSlot[]> {
-  return Object.fromEntries(ROTATION.map((t) => [t, sessionSlots(templates[t]?.exercises ?? [])])) as Record<WorkoutType, SessionSlot[]>
+  return Object.fromEntries(WORKOUT_TYPES.map((t) => [t, sessionSlots(templates[t]?.exercises ?? [])])) as Record<WorkoutType, SessionSlot[]>
 }
 
-/** …or from the report's plan, before the user has any. */
+/** …or from the program, before the user has any. */
 export function planSets(): Record<WorkoutType, SessionSlot[]> {
-  return Object.fromEntries(ROTATION.map((t) => [t, PLAN[t].map((item) => ({ exerciseId: item.id, sets: item.sets }))])) as Record<WorkoutType, SessionSlot[]>
+  return Object.fromEntries(WORKOUT_TYPES.map((t) => [t, PLAN[t].map((item) => ({ exerciseId: item.id, sets: item.sets }))])) as Record<WorkoutType, SessionSlot[]>
 }
 
 export function weekShape(sessions: Record<WorkoutType, SessionSlot[]> = planSets(), days: number = WEEK_DAYS, keep: boolean = KEEP_WEEKLY_VOLUME): WeekShape {
+  const program = programDaysFor(days)
   const factor = daysFactorFor(days, keep)
   let base = 0
   let scaled = 0
   const sets: number[] = []
   const minutes: number[] = []
-  for (const type of ROTATION) {
+  for (const type of PROGRAMS[program]) {
     const b = sessions[type].reduce((a, e) => a + e.sets, 0)
     const n = scaledSession(sessions[type], factor).reduce((a, x) => a + x, 0)
     base += b
@@ -1082,8 +1228,8 @@ export function weekShape(sessions: Record<WorkoutType, SessionSlot[]> = planSet
     minutes.push(sessionMinutes(type, n))
   }
   return {
-    days, factor,
-    share: base ? (scaled * days) / (base * PLAN_DAYS) : 0,
+    days, program, factor,
+    share: base ? (scaled * days) / (base * program) : 0,
     sets: [Math.min(...sets), Math.max(...sets)],
     minutes: [Math.min(...minutes), Math.max(...minutes)],
   }
@@ -1097,11 +1243,12 @@ export function trainingDays(state: Pick<AppState, 'schedule'>): number[] {
   return days.length ? days : [0, 1, 2, 3, 4, 5, 6].filter((d) => !!DEFAULT_SCHEDULE[d])
 }
 
-/** Weekly schedule from the training days: the rotation laid on them, Monday first. */
+/** Weekly schedule from the training days: the rotation of the program for that many days laid on them, Monday first. */
 export function scheduleFromDays(days: number[]): Record<number, WorkoutType | null> {
   const order = [1, 2, 3, 4, 5, 6, 0].filter((d) => days.includes(d))
+  const rotation = rotationFor(order.length)
   const out: Record<number, WorkoutType | null> = { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null }
-  order.forEach((d, i) => (out[d] = ROTATION[i % ROTATION.length]))
+  order.forEach((d, i) => (out[d] = rotation[i % rotation.length]))
   return out
 }
 
@@ -1111,8 +1258,23 @@ export function scheduledGap(state: Pick<AppState, 'schedule'>): number {
   return Math.max(...days.map((d, i) => ((days[(i + 1) % days.length] - d + 7) % 7) || 7))
 }
 
+/** A session of the rotation, or the first one for a session outside it. */
+export function inRotation(t: WorkoutType): WorkoutType {
+  return ROTATION.includes(t) ? t : ROTATION[0]
+}
+
+/** The session after one of the rotation (the first one after a session outside it). */
 export function nextInRotation(t: WorkoutType): WorkoutType {
   return ROTATION[(ROTATION.indexOf(t) + 1) % ROTATION.length]
+}
+
+/**
+ * The next session once a session of type `done` is over, `next` being the one that was due:
+ * the rotation moves on after one of its sessions. A full body, or a session of the earlier
+ * program, leaves it where it was.
+ */
+export function nextAfter(done: WorkoutType, next: WorkoutType): WorkoutType {
+  return ROTATION.includes(done) ? nextInRotation(done) : inRotation(next)
 }
 
 /** Days covered by a pause (only pauses of 12 h or more count). */
@@ -1219,9 +1381,9 @@ export interface PlannedSession {
 export function projectSessions(state: AppState, to: ISODate = GOAL_DATE, from: ISODate = todayISO()): PlannedSession[] {
   const out: PlannedSession[] = []
   const start = from < PROGRAM_START ? PROGRAM_START : from
-  let type = state.nextWorkoutType
+  let type = inRotation(state.nextWorkoutType)
   const active = additionalActive(state)
-  if (active) type = nextInRotation(active.type)
+  if (active) type = nextAfter(active.type, type)
   // `to` is also used to preview a new goal date in GoalSheet. Keep that explicit
   // horizon while ordinary calendar callers pass the current plan's GOAL_DATE.
   for (let monday = mondayOf(start), i = 0; monday <= to && i < 72; monday = addDays(monday, 7), i++) {

@@ -31,7 +31,7 @@ function render(saved: Record<string, unknown> = {}) {
   return renderToStaticMarkup(createElement(CalendarScreen))
 }
 const days = (html: string) => [...html.matchAll(/<button\b[^>]*aria-label="([^"]+)"[^>]*>/g)]
-  .map(match => match[1]).filter(label => / : (?:\w+ planned|\w+ done|Rest|No workout|Paused)/.test(label))
+  .map(match => match[1]).filter(label => / : (?:[\w ,&;]+ planned|[\w ,&;]+ done|Rest|No workout|Paused)/.test(label))
 
 test('week view restores legacy month-only history without losing the visited month or hiding dates', () => {
   for (const [saved, monday] of [
@@ -54,12 +54,12 @@ test('returning from a workout preserves saved week, month expansion and the wee
   const compact = render(saved)
   assert.equal(days(compact).length, 7)
   assert.match(compact, /aria-label="Calendar legend"/)
-  assert.doesNotMatch(compact, /UP Upper|LO Lower|Plan the week of/)
+  assert.doesNotMatch(compact, /CT Chest &amp; triceps|BB Back &amp; biceps|Plan the week of/)
   assert.match(compact, /28 Dec – 3 Jan/)
   const expanded = render({ ...saved, liftCalendarExpanded: true })
   assert.ok(days(expanded).length >= 28)
   assert.match(expanded, /aria-label="Calendar legend"/)
-  assert.doesNotMatch(expanded, /UP Upper|LO Lower|Plan the week of/)
+  assert.doesNotMatch(expanded, /CT Chest &amp; triceps|BB Back &amp; biceps|Plan the week of/)
   assert.match(expanded, /January/)
   assert.match(expanded, /aria-label="Previous month"/)
   assert.match(expanded, /Show week/)
@@ -69,10 +69,10 @@ test('returning from a workout preserves saved week, month expansion and the wee
 test('week summary includes an active workout and gives the exact total above the weekly target', () => {
   const snapshot = useStore.getInitialState()
   snapshot.state = { ...snapshot.state, activeWorkout: {
-    id: 'active', date: '2026-10-07', type: 'PULL', startedAt: '2026-10-07T12:00:00Z',
+    id: 'active', date: '2026-10-07', type: 'LEGS_5', startedAt: '2026-10-07T12:00:00Z',
     exercises: [], notes: '', timer: null, timerEndAt: null,
   }, workouts: ['2026-10-05', '2026-10-05', '2026-10-06'].map((date, i) => ({
-    id: `done-${i}`, date, type: 'UPPER', sessionNumber: i + 1, startedAt: `${date}T10:00:00Z`,
+    id: `done-${i}`, date, type: 'CHEST_5', sessionNumber: i + 1, startedAt: `${date}T10:00:00Z`,
     completedAt: `${date}T11:00:00Z`, exercises: [], notes: '',
   })) }
   const html = render()
@@ -82,7 +82,7 @@ test('week summary includes an active workout and gives the exact total above th
 
 test('calendar agrees completed-workout summaries for zero, one and several workouts', () => {
   const history = ['2026-10-05', '2026-10-06'].map((date, i) => ({
-    id: `done-${i}`, date, type: 'UPPER' as const, sessionNumber: i + 1, startedAt: `${date}T10:00:00Z`,
+    id: `done-${i}`, date, type: 'CHEST_5' as const, sessionNumber: i + 1, startedAt: `${date}T10:00:00Z`,
     completedAt: `${date}T11:00:00Z`, exercises: [], notes: '',
   }))
   for (const [language, labels] of [

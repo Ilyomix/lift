@@ -3,7 +3,7 @@ import { defaultState } from './backup'
 import { addDays, todayISO, weekday } from './date'
 import { HOME_GYM } from './gyms'
 import { detectLang, L } from './i18n'
-import { buildMaintenancePeriods, buildResearchTemplates, maintenanceHorizon, planShape, programStartFor, scheduleFromDays, type PlanShape } from './program'
+import { buildMaintenancePeriods, buildProgramTemplates, maintenanceHorizon, planShape, programStartFor, rotationFor, scheduleFromDays, type PlanShape } from './program'
 import type { AppState, ISODate, Look, TrainingSetup, Zone } from './types'
 import { restingCalories } from './stats'
 import { MAX_ZONES, relativeFatMass, tagPriorities, visualPlan, ZONES, type BodyFat, type VisualPlan } from './visual'
@@ -108,8 +108,9 @@ function draftState(a: OnboardingAnswers, today: ISODate, start: ISODate): AppSt
   const base = defaultState()
   return {
     ...base,
-    templates: buildResearchTemplates(undefined, [], a.setup),
+    templates: buildProgramTemplates(undefined, [], a.setup),
     schedule: scheduleFromDays(a.days),
+    nextWorkoutType: rotationFor(a.days.length)[0],
     goals: { ...base.goals, sessionsPerWeek: a.days.length },
     bodyEntries: [{ id: `body-${today}`, date: today, weight: a.weight, waist: a.waist, arm: null, chest: null, shoulders: null }],
     profile: { heightCm: a.heightCm, age: a.age, sex: a.sex },

@@ -7,11 +7,11 @@ import type { AppState, WorkoutType } from '../src/lib/types'
 
 beforeEach(() => configurePlan(DEFAULT_GOAL))
 
-const exerciseId = 'leg-curl'
+const exerciseId = 'lat-pulldown'
 const load = (state: AppState, type: WorkoutType) => state.templates[type].exercises.find(e => e.exerciseId === exerciseId)!.target.weight
 function state(legsWeight: number): AppState {
   const base = defaultState()
-  for (const [type, weight] of [['LOWER', 40], ['LEGS', legsWeight]] as const) {
+  for (const [type, weight] of [['BACK_5', 40], ['MIXED_5', legsWeight]] as const) {
     base.templates[type].exercises = base.templates[type].exercises.map(e => e.exerciseId === exerciseId ? { ...e, target: { ...e.target, weight } } : e)
   }
   return base
@@ -30,29 +30,29 @@ function finish(before: AppState, type: WorkoutType, id: string, date: string, r
 }
 
 test('a later independent split keeps the original load adjustment available to undo and reapply', () => {
-  const lower = finish(state(45), 'LOWER', 'lower', '2026-10-06', 15)
+  const lower = finish(state(45), 'BACK_5', 'lower', '2026-10-06', 15)
   const original = lower.workouts[0]
   const change = original.changes![0]
-  assert.equal(change.also, undefined, 'the different LEGS load was never moved')
-  assert.deepEqual([load(lower, 'LOWER'), load(lower, 'LEGS')], [42.5, 45])
-  const later = finish(lower, 'LEGS', 'legs', '2026-10-07', 12)
+  assert.equal(change.also, undefined, 'the different MIXED_5 load was never moved')
+  assert.deepEqual([load(lower, 'BACK_5'), load(lower, 'MIXED_5')], [42.5, 45])
+  const later = finish(lower, 'MIXED_5', 'legs', '2026-10-07', 10)
   assert.equal(changeState(later.templates, change, original, later.workouts, '2026-10-07'), 'applied')
   const undone = revertedState(later, change.id, '2026-10-07')
-  assert.deepEqual([load(undone, 'LOWER'), load(undone, 'LEGS')], [40, 45])
+  assert.deepEqual([load(undone, 'BACK_5'), load(undone, 'MIXED_5')], [40, 45])
   const reapplied = appliedState(undone, [change.id], '2026-10-07T12:00:00Z', '2026-10-07')
-  assert.deepEqual([load(reapplied, 'LOWER'), load(reapplied, 'LEGS')], [42.5, 45])
+  assert.deepEqual([load(reapplied, 'BACK_5'), load(reapplied, 'MIXED_5')], [42.5, 45])
 })
 
 test('a later workout on the same or genuinely shared sheet still supersedes its load adjustment', () => {
-  for (const type of ['LOWER', 'LEGS'] as const) {
-    const lower = finish(state(40), 'LOWER', 'lower', '2026-10-06', 15)
+  for (const type of ['BACK_5', 'MIXED_5'] as const) {
+    const lower = finish(state(40), 'BACK_5', 'lower', '2026-10-06', 15)
     const original = lower.workouts[0]
     const change = original.changes![0]
-    assert.deepEqual(change.also, ['LEGS'])
-    const later = finish(lower, type, 'later', '2026-10-07', 12)
+    assert.deepEqual(change.also, ['MIXED_5'])
+    const later = finish(lower, type, 'later', '2026-10-07', 10)
     assert.equal(changeState(later.templates, change, original, later.workouts, '2026-10-07'), 'gone', type)
     assert.equal(revertedState(later, change.id, '2026-10-07'), later)
-    assert.deepEqual([load(later, 'LOWER'), load(later, 'LEGS')], [42.5, 42.5])
+    assert.deepEqual([load(later, 'BACK_5'), load(later, 'MIXED_5')], [42.5, 42.5])
   }
 })
 
@@ -60,11 +60,11 @@ test('a later workout on the same or genuinely shared sheet still supersedes its
 const { useStore } = await import('../src/lib/store')
 function prepareActive() {
   const base = defaultState()
-  const exercise = base.templates.LOWER.exercises.find(e => e.exerciseId === 'leg-press')!
+  const exercise = base.templates.LEGS_5.exercises.find(e => e.exerciseId === 'leg-press')!
   useStore.setState({ ready: true, hasData: false, storage: 'memory', state: {
     ...base, prefs: { ...base.prefs, autoLoad: true, push: false },
     activeWorkout: {
-      id: 'active', type: 'LOWER', date: '2026-10-07', startedAt: '2026-10-07T10:00:00Z', notes: '', timer: null, timerEndAt: null,
+      id: 'active', type: 'LEGS_5', date: '2026-10-07', startedAt: '2026-10-07T10:00:00Z', notes: '', timer: null, timerEndAt: null,
       exercises: [{ ...exercise, notes: '', skipped: false, validated: false, comparison: null,
         target: { ...exercise.target, weight: 100, minReps: 8, maxReps: 12, sets: 4 },
         prescription: { ...exercise.target, weight: 100, minReps: 8, maxReps: 12, sets: 4, rir: '2', loadFactor: 1, notes: [] },
@@ -119,8 +119,8 @@ test('unchecking another set or a legacy adjustment with no source does not revo
 })
 
 test('deleting an earlier session discards the cached finish summary and uses recalculated history', async () => {
-  const first = finish(state(45), 'LOWER', 'first', '2026-10-06', 10)
-  const later = finish(first, 'LOWER', 'later', '2026-10-07', 11).workouts.find(w => w.id === 'later')!
+  const first = finish(state(45), 'BACK_5', 'first', '2026-10-06', 10)
+  const later = finish(first, 'BACK_5', 'later', '2026-10-07', 11).workouts.find(w => w.id === 'later')!
   useStore.setState({ ready: true, hasData: false, storage: 'memory', lastFinish: null, state: {
     ...first, prefs: { ...first.prefs, push: false }, activeWorkout: { ...later, timer: null, timerEndAt: null },
   } })

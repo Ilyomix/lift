@@ -1,7 +1,24 @@
 export type ISODate = string // YYYY-MM-DD, local calendar day
 
-export type WorkoutType = 'UPPER' | 'LOWER' | 'PUSH' | 'PULL' | 'LEGS'
-export const WORKOUT_TYPES: WorkoutType[] = ['UPPER', 'LOWER', 'PUSH', 'PULL', 'LEGS']
+/**
+ * Session sheets. The program follows Spartan Workout's gym mass-gain programs, chosen by the
+ * number of training days: PUSH · PULL · LEGS at three days, the *_4 sessions at four, the *_5
+ * sessions at five. FULL is the full-body session, done on top of the rotation. UPPER and LOWER
+ * belong to the earlier program: they stay valid for the sessions already logged.
+ */
+export type WorkoutType =
+  | 'PUSH' | 'PULL' | 'LEGS'
+  | 'CHEST_4' | 'BACK_4' | 'LEGS_4' | 'ARMS_4'
+  | 'CHEST_5' | 'BACK_5' | 'SHOULDERS_5' | 'LEGS_5' | 'MIXED_5'
+  | 'FULL'
+  | 'UPPER' | 'LOWER'
+export const WORKOUT_TYPES: WorkoutType[] = [
+  'PUSH', 'PULL', 'LEGS',
+  'CHEST_4', 'BACK_4', 'LEGS_4', 'ARMS_4',
+  'CHEST_5', 'BACK_5', 'SHOULDERS_5', 'LEGS_5', 'MIXED_5',
+  'FULL',
+  'UPPER', 'LOWER',
+]
 export type ReplacementScope = 'session' | 'program'
 export interface SessionReplacement { index: number; fromId: string; exerciseId: string }
 
@@ -384,6 +401,8 @@ export interface AppState {
   exerciseVideos: Record<string, string>
   archive?: {
     templatesBeforeResearch?: Record<string, Template>
+    /** Sheets of the research program, kept when the program moved to Spartan Workout's. */
+    templatesBeforeSpartan?: Record<string, Template>
     /** Sessions of the other training place, restored when switching back (gym ↔ home). */
     templatesBySetup?: Partial<Record<'gym' | 'home', Record<WorkoutType, Template>>>
   }

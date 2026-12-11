@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
 import { setLang } from '../src/lib/i18n'
-import { defaultState, normalizeState, parseBackup, upgradeToResearchProgram } from '../src/lib/backup'
+import { defaultState, normalizeState, parseBackup, upgradeToCurrentProgram } from '../src/lib/backup'
 import { applyPlanUpdate, globalPrompt, parsePlanUpdate, previewPlanUpdate, sessionPrompt } from '../src/lib/coach'
 import { addDays } from '../src/lib/date'
 import { buildIcs, icsEventCount } from '../src/lib/ics'
@@ -20,7 +20,7 @@ import {
 } from '../src/lib/training'
 import { loadAt } from '../src/lib/gyms'
 import { infoFor } from '../src/lib/library'
-import type { AppState, Workout, WorkoutExercise, WorkoutSet } from '../src/lib/types'
+import { WORKOUT_TYPES, type AppState, type Workout, type WorkoutExercise, type WorkoutSet } from '../src/lib/types'
 
 // Tests read the French wording (the app's original language).
 setLang('fr')
@@ -80,7 +80,7 @@ test('a later goal lengthens the recomposition; an earlier one shortens the cut'
 test('an early deload overrides the block for its 7 days', () => {
   configurePlan(DEFAULT_GOAL, { start: '2026-10-13', end: '2026-10-19' })
   const s = defaultState()
-  const press = { ...s.templates.UPPER.exercises[0], target: { ...s.templates.UPPER.exercises[0].target, weight: 60 } }
+  const press = { ...s.templates.CHEST_5.exercises[0], target: { ...s.templates.CHEST_5.exercises[0].target, weight: 60 } }
   assert.equal(contextAt('2026-10-14').deload, true)
   assert.equal(prescribe(press, '2026-10-14', null).weight, 55)
   assert.equal(contextAt('2026-10-20').deload, false)
@@ -89,8 +89,8 @@ test('an early deload overrides the block for its 7 days', () => {
 
 test('block effort follows the report: S1 RIR 3, S2 RIR 2, S3 per exercise, last week 0–1', () => {
   const s = defaultState()
-  const iso = s.templates.UPPER.exercises.find((e) => e.exerciseId === 'lateral-raise')!
-  const press = s.templates.UPPER.exercises.find((e) => e.exerciseId === 'chest-press')!
+  const iso = s.templates.SHOULDERS_5.exercises.find((e) => e.exerciseId === 'lateral-raise')!
+  const press = s.templates.CHEST_5.exercises.find((e) => e.exerciseId === 'bench-press')!
   assert.equal(prescribe(iso, '2026-09-28', null).rir, '3')
   assert.equal(prescribe(iso, '2026-10-05', null).rir, '2')
   assert.equal(prescribe(iso, '2026-10-12', null).rir, '0–1')
@@ -101,7 +101,7 @@ test('block effort follows the report: S1 RIR 3, S2 RIR 2, S3 per exercise, last
 
 test('deload halves sets and takes 10 % off the load', () => {
   const s = defaultState()
-  const press = { ...s.templates.UPPER.exercises[0], target: { ...s.templates.UPPER.exercises[0].target, weight: 60 } }
+  const press = { ...s.templates.CHEST_5.exercises[0], target: { ...s.templates.CHEST_5.exercises[0].target, weight: 60 } }
   const rx = prescribe(press, '2026-11-03', null)
   assert.equal(contextAt('2026-11-03').deload, true)
   assert.equal(rx.sets, 2)
@@ -111,98 +111,103 @@ test('deload halves sets and takes 10 % off the load', () => {
 
 test('priority muscles gain a set from block 2 week 3, calves from block 3', () => {
   const s = defaultState()
-  const lat = s.templates.UPPER.exercises.find((e) => e.exerciseId === 'lateral-raise')!
-  const calf = s.templates.LOWER.exercises.find((e) => e.exerciseId === 'calf-press')!
-  assert.equal(prescribe(lat, '2026-11-10', null).sets, 3)
-  assert.equal(prescribe(lat, '2026-11-24', null).sets, 4)
-  assert.equal(prescribe(calf, '2026-11-24', null).sets, 3)
-  assert.equal(prescribe(calf, '2027-01-05', null).sets, 4)
-})
-
-test('planned weekly volume sits in the 10–20 evidence band for every muscle', () => {
-  const v = plannedVolume(defaultState().templates)
-  for (const m of ['chest', 'back', 'sideDelts', 'rearDelts', 'triceps', 'biceps', 'quads', 'hams', 'glutes', 'calves', 'abs'] as const) {
-    assert.ok(v[m] >= 10 && v[m] <= 20, `${m} = ${v[m]}`)
+  const lat = s.templates.SHOULDERS_5.exercises.find((e) => e.exerciseId === 'lateral-raise')!
+  const calf = s.templates.LEGS_5.exercises.find((e) => e.exerciseId === 'standing-calf-raise')!
+  const plain = s.templates.SHOULDERS_5.exercises.find((e) => e.exerciseId === 'overhead-press')!
+  assert.equal(prescribe(lat, '2026-11-10', null).sets, 4)
+  assert.equal(prescribe(lat, '2026-11-24', null).sets, 5)
+  assert.equal(prescribe(plain, '2026-11-24', null).sets, 4, 'an exercise without the tag keeps the program’s sets')
+  assert.equal(prescribe(calf, '2026-11-24', null).sets, 4)
+  assert.equal(prescribe(calf, '2027-01-05', null).sets, 5)
+  // Every program has its priority exercises and its calves.
+  for (const days of [3, 4, 5]) {
+    const tags = program.rotationFor(days).flatMap((t) => s.templates[t].exercises.map((e) => e.volumeTag)).filter(Boolean)
+    assert.ok(tags.includes('priority') && tags.includes('calves'), `${days} days`)
   }
-  // The three the report left at 6 are at 10, not more.
-  assert.deepEqual([v.rearDelts, v.calves, v.abs], [10, 10, 10])
 })
 
-test('program revisions 4 and 5: sheets written before them take the changed sets, and only those', () => {
-  type Sheets = ReturnType<typeof defaultState>['templates']
-  const sets = (t: Sheets, type: 'UPPER' | 'LOWER' | 'PUSH' | 'PULL' | 'LEGS') => t[type].exercises.map((e) => `${e.exerciseId}:${e.target.sets}`)
+test('planned weekly volume follows the Spartan program of the training days, the extra full body aside', () => {
+  const templates = defaultState().templates
+  const muscles = ['chest', 'back', 'sideDelts', 'rearDelts', 'triceps', 'biceps', 'quads', 'hams', 'glutes', 'calves', 'abs'] as const
+  const at = (days: number, t = templates) => { const v = plannedVolume(t, days); return muscles.map((m) => v[m]) }
+  // Every program trains every muscle each week.
+  for (const days of [3, 4, 5]) assert.ok(at(days).every((x) => x > 0), `${days} days: ${at(days)}`)
+  // Chest: 15 sets on the 3-day program, 17 on the 4-day one, 24.5 on the 5-day one (fractional counting).
+  assert.deepEqual([3, 4, 5].map((d) => plannedVolume(templates, d).chest), [15, 17, 24.5])
+  // Above five days, the 5-day program; below three, the 3-day one.
+  assert.deepEqual(at(7).map((x) => x.toFixed(6)), at(5).map((x) => ((x * 7) / 5).toFixed(6)))
+  assert.deepEqual(at(2).map((x) => x > 0), at(3).map(() => true))
+  // The full body is an extra workout: it is not in the planned week.
+  const noFull = { ...templates, FULL: { ...templates.FULL, exercises: [] } }
+  assert.deepEqual(at(5, noFull), at(5))
+})
+
+test('the move to Spartan Workout: research sheets take the program once, with loads, setup notes and history kept', () => {
   const copy = <T,>(x: T): T => JSON.parse(JSON.stringify(x))
   const now = defaultState()
-  // No exercise at five sets: abs and calves over three sessions, rear delts over two.
-  assert.ok(Object.values(now.templates).every((t) => t.exercises.every((e) => e.target.sets <= 4)))
-  const abs = ROTATION.filter((t) => now.templates[t].exercises.some((e) => e.exerciseId === 'roman-chair-abs'))
-  assert.deepEqual(abs, ['LOWER', 'PULL', 'LEGS'])
-  // The sheets as revision 3 wrote them: three sets twice a week for abs and calves, rear delts on Pull only.
-  const rev3 = copy(now.templates)
-  for (const [type, id] of [['LOWER', 'calf-press'], ['LOWER', 'roman-chair-abs'], ['PULL', 'reverse-pec-deck'], ['PULL', 'roman-chair-abs'], ['LEGS', 'standing-calf-raise']] as const) {
-    rev3[type].exercises.find((e) => e.exerciseId === id)!.target.sets = 3
+  const line = (exerciseId: string, weight: number | null, technique?: string) => ({
+    exerciseId, name: exerciseId, muscle: '', unit: 'kg' as const, role: 'compound' as const,
+    target: { weight, sets: 3, minReps: 6, maxReps: 10, restSeconds: 150, rir: '1–2' }, ...(technique ? { technique } : {}),
+  })
+  // A revision 5 state: the five research sheets, four training days, one-off choices on those sheets.
+  const research = {
+    ...copy(now.templates),
+    UPPER: { type: 'UPPER' as const, label: 'Upper', configured: true, exercises: [line('chest-press', 70, 'Siège 4'), line('lat-pulldown', 55)] },
+    LOWER: { type: 'LOWER' as const, label: 'Lower', configured: true, exercises: [line('leg-press', 140)] },
+    PUSH: { type: 'PUSH' as const, label: 'Push', configured: true, exercises: [line('lateral-raise', 10)] },
+    PULL: { type: 'PULL' as const, label: 'Pull', configured: true, exercises: [line('lat-pulldown', 60)] },
+    LEGS: { type: 'LEGS' as const, label: 'Legs', configured: true, exercises: [line('hack-squat', 100)] },
   }
-  rev3.PUSH.exercises = rev3.PUSH.exercises.filter((e) => e.exerciseId !== 'reverse-pec-deck' && e.exerciseId !== 'standing-calf-raise')
-  rev3.LEGS.exercises = rev3.LEGS.exercises.filter((e) => e.exerciseId !== 'roman-chair-abs')
-  // And as revision 4 wrote them: five sets on those, two of rear delts on Push.
-  const rev4 = copy(rev3)
-  for (const [type, id] of [['LOWER', 'calf-press'], ['LOWER', 'roman-chair-abs'], ['PULL', 'reverse-pec-deck'], ['PULL', 'roman-chair-abs'], ['LEGS', 'standing-calf-raise']] as const) {
-    rev4[type].exercises.find((e) => e.exerciseId === id)!.target.sets = 5
+  const schedule = { 0: null, 1: null, 2: 'UPPER', 3: 'LOWER', 4: null, 5: 'PUSH', 6: 'PULL' } as const
+  const workouts = [{ id: 'w1', sessionNumber: 1, type: 'UPPER' as const, date: '2026-10-06', startedAt: '2026-10-06T10:00:00Z', completedAt: '2026-10-06T11:00:00Z', notes: '', exercises: [] }]
+  const before = copy({ ...now, programRevision: 5, templates: research, schedule, workouts, completedSessions: 1, nextWorkoutType: 'PUSH' as const })
+  const up = normalizeState(before)
+  assert.equal(up.programRevision, program.PROGRAM_REVISION)
+  // Four days: the 4-day program, from its first session, on the same days.
+  assert.equal(up.nextWorkoutType, 'CHEST_4')
+  assert.deepEqual(Object.entries(up.schedule).filter(([, t]) => t).map(([d, t]) => `${d}:${t}`), ['2:CHEST_4', '3:BACK_4', '5:LEGS_4', '6:ARMS_4'])
+  // Every sheet is the program's, exercise for exercise.
+  for (const type of [...program.SHEET_TYPES]) {
+    assert.deepEqual(up.templates[type].exercises.map((e) => `${e.exerciseId}:${e.target.sets}`), now.templates[type].exercises.map((e) => `${e.exerciseId}:${e.target.sets}`), type)
   }
-  rev4.PUSH.exercises.splice(4, 0, { ...copy(now.templates.PUSH.exercises.find((e) => e.exerciseId === 'reverse-pec-deck')!), target: { ...now.templates.PUSH.exercises.find((e) => e.exerciseId === 'reverse-pec-deck')!.target, sets: 2 } })
-  for (const [revision, before] of [[3, rev3], [4, rev4]] as const) {
-    const up = normalizeState(copy({ ...now, templates: before, programRevision: revision }))
-    assert.equal(up.programRevision, program.PROGRAM_REVISION)
-    for (const type of ROTATION) assert.deepEqual(sets(up.templates, type), sets(now.templates, type), `from revision ${revision}: ${type}`)
-    // Said once, where plan updates are listed; a second load changes nothing.
-    assert.equal(up.appliedPlanUpdates.filter((u) => u.updateId === `program-revision-${program.PROGRAM_REVISION}`).length, 1)
-    const again = normalizeState(copy(up))
-    assert.equal(JSON.stringify(again.templates), JSON.stringify(up.templates))
-    assert.equal(again.appliedPlanUpdates.length, up.appliedPlanUpdates.length)
-  }
-  // A lifter's own changes stay: a load, a replaced exercise, and abs the coach set to two sets on Pull.
-  const own = copy(rev3)
-  own.LOWER.exercises.find((e) => e.exerciseId === 'calf-press')!.target.weight = 120
-  own.PUSH.exercises[3] = { ...copy(now.templates.UPPER.exercises.find((e) => e.exerciseId === 'lateral-raise')!), target: { ...own.PUSH.exercises[3].target } }
-  own.PULL.exercises.find((e) => e.exerciseId === 'roman-chair-abs')!.target.sets = 2
-  const kept = normalizeState(copy({ ...now, templates: own, programRevision: 3 }))
-  assert.equal(kept.templates.LOWER.exercises.find((e) => e.exerciseId === 'calf-press')!.target.weight, 120, 'the load stays')
-  assert.match(kept.templates.LOWER.exercises.find((e) => e.exerciseId === 'roman-chair-abs')!.nextTarget ?? '', /4 ×/)
-  // Push: rear delts where the plan puts them, after the lateral raises the lifter chose; calves at the end.
-  assert.deepEqual(kept.templates.PUSH.exercises.map((e) => e.exerciseId), ['incline-db-press', 'shoulder-press-machine', 'pec-deck', 'lateral-raise', 'reverse-pec-deck', 'triceps-overhead-rope', 'triceps-rope', 'standing-calf-raise'])
-  assert.deepEqual(sets(kept.templates, 'PULL').filter((x) => /reverse-pec-deck|roman-chair-abs/.test(x)), ['reverse-pec-deck:4', 'roman-chair-abs:2'])
-  assert.equal(JSON.stringify(kept.templates.UPPER), JSON.stringify(normalizeState(copy(now)).templates.UPPER), 'nothing else moves')
-  // At home, the home versions take the same sets and the same new slots.
-  const home = { place: 'home' as const, equipment: ['dumbbells' as const, 'bench' as const] }
-  const homeNow = program.buildResearchTemplates(undefined, [], home)
-  const homeUp = normalizeState(copy({ ...now, settings: { ...now.settings, setup: home }, templates: (() => {
-    const t = copy(homeNow)
-    const groupOf = (e: { exerciseId: string }) => Object.keys(infoFor(e.exerciseId, e as never).groups)[0]
-    for (const type of ['LOWER', 'PULL', 'LEGS'] as const) for (const e of t[type].exercises) if (['abs', 'calves', 'rearDelts'].includes(groupOf(e))) e.target.sets = 3
-    t.PUSH.exercises = t.PUSH.exercises.filter((e) => !['calves', 'rearDelts'].includes(groupOf(e)))
-    t.LEGS.exercises = t.LEGS.exercises.filter((e) => groupOf(e) !== 'abs')
-    return t
-  })(), programRevision: 3 }))
-  for (const type of ROTATION) assert.deepEqual(sets(homeUp.templates, type), sets(homeNow, type), `home ${type}`)
+  assert.deepEqual(up.templates.UPPER.exercises, [])
+  // Loads follow the exercise, from the first former sheet that has it: lat pulldown from Upper (55), not Pull (60).
+  const lat = up.templates.BACK_4.exercises.find((e) => e.exerciseId === 'lat-pulldown')!
+  assert.equal(lat.target.weight, 55)
+  assert.equal(up.templates.LEGS_4.exercises.find((e) => e.exerciseId === 'leg-press')!.target.weight, 140)
+  assert.equal(up.templates.LEGS_4.exercises.find((e) => e.exerciseId === 'lateral-raise')!.target.weight, 10)
+  assert.equal(up.templates.CHEST_4.exercises.find((e) => e.exerciseId === 'bench-press')!.target.weight, null, 'a new exercise starts without a load')
+  // History stays; the former sheets go to the archive; the move is said once.
+  assert.deepEqual(up.workouts.map((w) => w.id), ['w1'])
+  assert.deepEqual(Object.keys(up.archive?.templatesBeforeSpartan ?? {}), ['UPPER', 'LOWER', 'PUSH', 'PULL', 'LEGS'])
+  assert.equal(up.archive?.templatesBeforeSpartan?.UPPER.exercises[0].technique, 'Siège 4')
+  const said = up.appliedPlanUpdates.filter((u) => u.updateId.startsWith('program-spartan-'))
+  assert.equal(said.length, 1)
+  assert.match(said[0].summary, /Spartan Workout/)
+  const again = normalizeState(copy(up))
+  assert.equal(JSON.stringify(again.templates), JSON.stringify(up.templates))
+  assert.equal(again.appliedPlanUpdates.length, up.appliedPlanUpdates.length)
+  assert.equal(again.nextWorkoutType, 'CHEST_4')
+  // A state already on the program is left as it is.
+  const current = normalizeState(copy({ ...now, nextWorkoutType: 'SHOULDERS_5' as const }))
+  assert.equal(current.nextWorkoutType, 'SHOULDERS_5')
+  assert.equal(current.appliedPlanUpdates.length, now.appliedPlanUpdates.length)
 })
 
-test('fewer than five training days: sessions take more sets and the week keeps its volume', () => {
+test('each number of days has its program; with fewer days, the 3-day sessions take more sets and the week keeps what it can', () => {
   const MAIN = ['chest', 'back', 'sideDelts', 'triceps', 'biceps', 'quads', 'hams', 'glutes'] as const
   const s = defaultState()
-  const slots = (type: 'UPPER' | 'LOWER' | 'PUSH' | 'PULL' | 'LEGS') => program.sessionSlots(s.templates[type].exercises)
-  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
-  // The multiplier: the plan from five days, 5/4 at four, 5/3 at three and below.
-  assert.deepEqual([7, 6, 5, 4].map((d) => program.daysFactorFor(d)), [1, 1, 1, 1.25])
-  assert.equal(program.daysFactorFor(3), 5 / 3)
-  assert.equal(program.daysFactorFor(2), 5 / 3, 'no further: one session can only use so many sets for a muscle')
-  assert.equal(program.daysFactorFor(3, false), 1, 'turned off: the plan’s sessions')
+  const slots = (type: 'PUSH' | 'PULL' | 'LEGS') => program.sessionSlots(s.templates[type].exercises)
+  // 3, 4 and 5 days: Spartan's program for that many days, as written. 1 or 2 days: the 3-day one,
+  // its sessions scaled up; 6 or 7 days: the 5-day one, its rotation coming round faster.
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map((d) => program.programDaysFor(d)), [3, 3, 3, 4, 5, 5, 5])
+  assert.deepEqual([3, 4, 5].map((d) => program.rotationFor(d)), [['PUSH', 'PULL', 'LEGS'], ['CHEST_4', 'BACK_4', 'LEGS_4', 'ARMS_4'], ['CHEST_5', 'BACK_5', 'SHOULDERS_5', 'LEGS_5', 'MIXED_5']])
+  assert.deepEqual([7, 6, 5, 4, 3].map((d) => program.daysFactorFor(d)), [1, 1, 1, 1, 1])
+  assert.equal(program.daysFactorFor(2), 3 / 2)
+  assert.equal(program.daysFactorFor(1), 3 / 2, 'no further: one session can only use so many sets for a muscle')
+  assert.equal(program.daysFactorFor(2, false), 1, 'turned off: the program’s sessions')
 
   // A session is scaled as a whole: its total is the nearest whole number, the larger remainders first.
-  assert.deepEqual(program.scaledSession(slots('UPPER'), 1), [3, 3, 2, 3, 3, 2, 2, 2])
-  // 20 sets become 25: the four exercises of 3 sets go to 4; of those of 2, the one whose muscle has the least (triceps).
-  assert.deepEqual(program.scaledSession(slots('UPPER'), 1.25), [4, 4, 2, 4, 4, 3, 2, 2])
-  // 19 sets become 24: calves and abs are served before a second quadriceps exercise.
-  assert.deepEqual(program.scaledSession(slots('LOWER'), 1.25), [4, 4, 4, 3, 4, 5])
   // Sheets of two sets, or of one, are scaled too (each exercise alone would round to nothing).
   const custom = (sets: number[]) => sets.map((n, i) => ({ exerciseId: `custom-${i}`, muscle: '', sets: n }))
   assert.deepEqual(program.scaledSession(custom([2, 2, 2, 2]), 1.25), [3, 3, 2, 2])
@@ -211,100 +216,91 @@ test('fewer than five training days: sessions take more sets and the week keeps 
   // Equal remainders stay equal whatever the arithmetic says: 2 × 5/3 and 5 × 5/3 both leave a third.
   assert.deepEqual(program.scaledSession(custom([2, 5]), 5 / 3), [4, 8])
   assert.deepEqual(program.scaledSession(custom([1, 4]), 5 / 3), [2, 6])
-  // No muscle past about 11 sets in one session: added sets are taken back, never the plan's.
-  assert.deepEqual(program.scaledSession(slots('PULL'), 5 / 3), [4, 4, 3, 7, 5, 5, 5], 'back: 4 + 4 + 3 = 11, not 13')
-  assert.deepEqual(program.scaledSession(slots('UPPER'), 5 / 3), [5, 5, 3, 5, 5, 3, 4, 3], 'the spare set goes to the biceps, chest is at 11')
-  assert.deepEqual(program.scaledSession(slots('PUSH'), 5 / 3), [5, 3, 5, 7, 5, 4, 3, 5], 'triceps: 2.5 + 1.5 + 4 + 3 = 11, not 12')
+  // No muscle past about 11 sets in one session: added sets are taken back, never the program's.
+  assert.deepEqual(program.scaledSession(slots('PUSH'), 1.5), [4, 4, 4, 5, 4, 3, 5, 3], 'chest and shoulders are full already: the spare sets go to the lateral raises and the face pulls')
+  assert.deepEqual(program.scaledSession(slots('PULL'), 1.5), [4, 4, 4, 4, 4, 3, 3, 6, 5], 'back and biceps are full: abs and obliques take them')
+  assert.deepEqual(program.scaledSession(slots('LEGS'), 1.5), [4, 4, 5, 3, 6, 5])
   assert.deepEqual(program.scaledSession([{ exerciseId: 'chest-press', sets: 12 }], 5 / 3), [12], 'a sheet above the ceiling keeps its sets')
-  for (const days of [4, 3, 2]) {
-    for (const type of ROTATION) {
-      const out = program.scaledSession(slots(type), program.daysFactorFor(days))
+  for (const days of [2, 1]) {
+    for (const type of program.rotationFor(days)) {
+      const out = program.scaledSession(program.sessionSlots(s.templates[type].exercises), program.daysFactorFor(days))
       const perMuscle: Record<string, number> = {}
       s.templates[type].exercises.forEach((e, i) => {
         assert.ok(out[i] >= e.target.sets, `${type} ${e.exerciseId}`)
         for (const [g, f] of Object.entries(infoFor(e.exerciseId, e).groups)) perMuscle[g] = (perMuscle[g] ?? 0) + out[i] * (f ?? 0)
       })
-      for (const [g, n] of Object.entries(perMuscle)) assert.ok(n <= program.SESSION_MUSCLE_CAP, `${days} days, ${type} ${g} = ${n}`)
+      for (const [g, n] of Object.entries(perMuscle)) {
+        const asWritten = s.templates[type].exercises.reduce((a, e) => a + e.target.sets * (infoFor(e.exerciseId, e).groups[g as never] ?? 0), 0)
+        assert.ok(n <= Math.max(program.SESSION_MUSCLE_CAP, asWritten), `${days} days, ${type} ${g} = ${n}`)
+      }
     }
   }
 
-  // The week: the plan's volume at four days, about 97 % at three, muscle by muscle in the 10–20 band.
+  // The week: each program as written at its number of days; two days hold about three quarters of the 3-day week.
   const five = plannedVolume(s.templates)
-  for (const days of [4, 3]) {
-    const v = plannedVolume(s.templates, days)
-    for (const m of MAIN) {
-      assert.ok(v[m] >= 10 && v[m] <= 20, `${days} days, ${m} = ${v[m]}`)
-      assert.ok(Math.abs(v[m] - five[m]) <= 1.5, `${days} days, ${m}: ${v[m]} against ${five[m]} at five days`)
-    }
-  }
-  // At four days no muscle is left behind, the small ones included.
-  for (const m of [...MAIN, 'rearDelts', 'calves', 'abs'] as const) {
-    const ratio = plannedVolume(s.templates, 4)[m] / five[m]
-    assert.ok(ratio >= 0.95 && ratio <= 1.08, `${m}: ${Math.round(ratio * 100)} % of the plan at four days`)
-  }
+  const three = plannedVolume(s.templates, 3)
+  const two = plannedVolume(s.templates, 2)
+  for (const m of MAIN) assert.ok(two[m] >= (three[m] * 2) / 3 - 1e-9 && two[m] <= three[m] + 1e-9, `${m}: ${two[m]} at two days against ${three[m]} at three`)
   const week = (days: number, keep = true) => program.weekShape(program.templateSets(s.templates), days, keep)
-  assert.deepEqual([week(5).sets, week(5).minutes, week(5).share], [[19, 23], [65, 70], 1])
-  assert.deepEqual([week(4).sets, week(4).minutes, week(4).share], [[24, 29], [80, 85], 1])
-  assert.deepEqual([week(3).sets, week(3).minutes, Math.round(week(3).share * 100)], [[32, 37], [100, 105], 98])
-  assert.deepEqual(program.weekShape(program.planSets(), 3), week(3), 'the report’s plan and the default sheets are the same sessions')
-  // Below three days, and with the choice turned off, the week holds less; above five days, more.
-  assert.equal(Math.round(week(2).share * 100), 65)
-  assert.ok(MAIN.every((m) => plannedVolume(s.templates, 2)[m] < 10 && plannedVolume(s.templates, 2)[m] >= 4))
-  assert.equal(week(3, false).share, 0.6)
-  assert.equal(plannedVolume(s.templates, 3, false).chest, (five.chest * 3) / 5)
+  assert.deepEqual([week(5).sets, week(5).minutes, week(5).share], [[22, 28], [65, 80], 1])
+  assert.deepEqual([week(4).sets, week(4).minutes, week(4).share], [[20, 32], [60, 90], 1])
+  assert.deepEqual([week(3).sets, week(3).minutes, week(3).share], [[22, 34], [65, 95], 1])
+  assert.deepEqual([week(2).sets, week(2).minutes, Math.round(week(2).share * 100)], [[27, 37], [75, 100], 76])
+  for (const days of [3, 4, 5]) assert.deepEqual(program.weekShape(program.planSets(), days), week(days), `the program and the default sheets are the same sessions (${days} days)`)
+  // One day holds less, and so does turning the choice off; above five days, more.
+  assert.equal(Math.round(week(1).share * 100), 38)
+  assert.equal(Math.round(week(2, false).share * 100), 67)
+  assert.equal(plannedVolume(s.templates, 2, false).chest, (three.chest * 2) / 3)
   assert.equal(plannedVolume(s.templates, 6).back, five.back * 1.2)
   assert.equal(program.sharePhrase(1), 'le volume prévu')
   assert.equal(program.sharePhrase(0.96), 'environ 96 % du volume prévu')
   assert.deepEqual([program.keepsPlan(0.97), program.keepsPlan(1.03), program.keepsPlan(0.965), program.keepsPlan(1.07)], [true, true, false, false])
-  assert.equal(program.sharePhrase(week(3).share), 'le volume prévu', 'three days: within 3 % of the plan')
+  assert.equal(program.sharePhrase(week(3).share), 'le volume prévu')
   assert.equal(program.sharePhrase(week(4).share), 'le volume prévu')
   // Custom exercises: the muscle is read from its label ("abdos" is not a back, rear delts are not side delts).
   assert.deepEqual(['Abdos', 'Abs', 'Dos', 'Deltoïdes postérieurs', 'Rear delts', 'Deltoïdes latéraux', 'Chaîne postérieure'].map((m) => Object.keys(infoFor('custom-x', { muscle: m }).groups)), [['abs'], ['abs'], ['back'], ['rearDelts'], ['rearDelts'], ['sideDelts'], []])
-  assert.equal(program.sessionMinutes('UPPER', 20), 65, 'the plan’s session keeps its length')
-  assert.equal(program.sessionMinutes('UPPER', 10), 40, 'a deload session is shorter')
-  assert.equal(program.sessionMinutes('UPPER', 40), 120, 'a sheet twice as long is not an hour either')
+  assert.equal(program.sessionMinutes('CHEST_5', 24), 70, 'the program’s session keeps its length')
+  assert.equal(program.sessionMinutes('CHEST_5', 12), 40, 'a deload session is shorter')
+  assert.equal(program.sessionMinutes('CHEST_5', 48), 130, 'a sheet twice as long is not an hour either')
 
-  // In a session: the prescriptions follow the training days of the plan.
-  const upper = s.templates.UPPER.exercises
+  // In a session: the prescriptions follow the training days.
+  const push = s.templates.PUSH.exercises
   const origin = { start: '2026-09-28', foundation: '2026-08-10' }
-  const setsOf = (date: string, list = upper) => program.prescribeSession(list, date, null).map((p) => p.sets)
+  const setsOf = (date: string, list = push) => program.prescribeSession(list, date, null).map((p) => p.sets)
   try {
-    configurePlan(DEFAULT_GOAL, null, null, null, { ...origin, days: 4 })
-    assert.deepEqual(setsOf('2026-10-06'), [4, 4, 2, 4, 4, 3, 2, 2])
-    // What the plan asks at five days is kept aside: loads are judged on those sets.
-    assert.deepEqual(program.prescribeSession(upper, '2026-10-06', null).map((p) => p.planSets), [3, 3, undefined, 3, 3, 2, undefined, undefined])
-    assert.deepEqual(setsOf('2026-11-03'), [2, 2, 1, 2, 2, 2, 1, 1], 'deload: half of the session’s sets')
-    // The priority set is scaled with the session: 21 sets become 26.
-    const priority = program.prescribeSession(upper, '2026-11-24', null)
-    assert.equal(priority.reduce((a, p) => a + p.sets, 0), 26)
-    assert.equal(priority[4].sets, 5)
-    assert.deepEqual(priority[4].notes, ['+1 série (muscle prioritaire)'])
-    // Two drops in a row take one set off what is really done.
-    const dropped = upper.map((e, i) => (i === 0 ? { ...e, autoAdjust: { sets: -1, since: '2026-10-06', reason: 'baisse 2 séances de suite' } } : e))
-    assert.equal(setsOf('2026-10-13', dropped)[0], 3)
-    // The brief for an AI says so, and the calendar event lasts as long as the session.
-    assert.match(globalPrompt(s), /Je m’entraîne 4\sjours par semaine : .*×1,25 sur l’ensemble.* la semaine tient le volume prévu/)
-    assert.ok(buildIcs(s, { training: true, weighIn: false, waist: false, photos: false, deloads: false, phases: false }, '2026-09-26').includes('DURATION:PT80M'), 'Upper: 25 sets, 80 min')
-
-    configurePlan(DEFAULT_GOAL, null, null, null, { ...origin, days: 3 })
-    assert.deepEqual(setsOf('2026-10-06'), [5, 5, 3, 5, 5, 3, 4, 3])
-    assert.deepEqual(setsOf('2026-11-03'), [3, 3, 2, 3, 3, 2, 2, 2], 'deload')
-    const priority3 = program.prescribeSession(upper, '2026-11-24', null)
-    assert.equal(priority3[4].sets, 7, 'priority: (3 + 1) × 5/3, side delts stay under the ceiling')
-    assert.deepEqual(priority3[4].notes, ['+2 séries (muscle prioritaire)'])
     configurePlan(DEFAULT_GOAL, null, null, null, { ...origin, days: 2 })
-    assert.deepEqual(setsOf('2026-10-06'), [5, 5, 3, 5, 5, 3, 4, 3], 'two days: no more than at three')
-    configurePlan(DEFAULT_GOAL, null, null, null, { ...origin, days: 3, keepVolume: false })
-    assert.deepEqual(setsOf('2026-10-06'), [3, 3, 2, 3, 3, 2, 2, 2], 'turned off')
-    assert.match(globalPrompt(s), /Je m’entraîne 3\sjours par semaine avec les séances de base : .* environ 60 % du volume prévu/)
+    assert.deepEqual(setsOf('2026-10-06'), [4, 4, 4, 5, 4, 3, 5, 3])
+    // What the program asks is kept aside: loads are judged on those sets.
+    assert.deepEqual(program.prescribeSession(push, '2026-10-06', null).map((p) => p.planSets), [undefined, undefined, undefined, 3, undefined, undefined, 3, undefined])
+    assert.deepEqual(setsOf('2026-11-03'), [2, 2, 2, 3, 2, 2, 3, 2], 'deload: half of the session’s sets')
+    // The priority set is scaled with the session: (3 + 1) × 3/2 on the lateral raises.
+    const priority = program.prescribeSession(push, '2026-11-24', null)
+    assert.equal(priority.reduce((a, p) => a + p.sets, 0), 33)
+    assert.equal(priority[3].sets, 6)
+    assert.deepEqual(priority[3].notes, ['+1 série (muscle prioritaire)'])
+    // Two drops in a row take one set off what is really done.
+    const dropped = push.map((e, i) => (i === 3 ? { ...e, autoAdjust: { sets: -1, since: '2026-10-06', reason: 'baisse 2 séances de suite' } } : e))
+    assert.equal(setsOf('2026-10-13', dropped)[3], 4, '5 sets in the session, 4 after two drops')
+    // The brief for an AI says so, and the calendar event lasts as long as the session.
+    assert.match(globalPrompt(s), /Je m’entraîne 2\sjours par semaine : la rotation des 3 séances continue .*×1,5 sur l’ensemble.* la semaine tient environ 76 % du volume prévu/)
+    assert.ok(buildIcs(s, { training: true, weighIn: false, waist: false, photos: false, deloads: false, phases: false }, '2026-09-26').includes('DURATION:PT90M'), 'Push: 32 sets, 90 min')
+    configurePlan(DEFAULT_GOAL, null, null, null, { ...origin, days: 1 })
+    assert.deepEqual(setsOf('2026-10-06'), [4, 4, 4, 5, 4, 3, 5, 3], 'one day: no more than at two')
+    configurePlan(DEFAULT_GOAL, null, null, null, { ...origin, days: 2, keepVolume: false })
+    assert.deepEqual(setsOf('2026-10-06'), [4, 4, 4, 3, 4, 3, 3, 3], 'turned off')
+    assert.match(globalPrompt(s), /Je m’entraîne 2\sjours par semaine avec les séances de base : la rotation des 3 séances s’étale, .*environ 67 % du volume prévu/)
+    configurePlan(DEFAULT_GOAL, null, null, null, { ...origin, days: 3 })
+    assert.deepEqual(setsOf('2026-10-06'), [4, 4, 4, 3, 4, 3, 3, 3], 'three days: the program’s sessions')
+    assert.ok(program.prescribeSession(push, '2026-10-06', null).every((p) => !('planSets' in p)))
     configurePlan(DEFAULT_GOAL, null, null, null, { ...origin, days: 6 })
-    assert.deepEqual(setsOf('2026-10-06'), [3, 3, 2, 3, 3, 2, 2, 2], 'six days: the plan’s sessions')
+    assert.deepEqual(setsOf('2026-10-06', s.templates.CHEST_5.exercises), [4, 4, 4, 4, 4, 4], 'six days: the 5-day sessions')
   } finally {
     configurePlan(DEFAULT_GOAL)
   }
-  assert.deepEqual(setsOf('2026-10-06'), [3, 3, 2, 3, 3, 2, 2, 2], 'five days: the plan')
-  assert.ok(program.prescribeSession(upper, '2026-10-06', null).every((p) => !('planSets' in p)), 'five days: nothing added to the prescription')
-  assert.deepEqual(program.prescribeSession(upper, '2026-10-06', null)[0], prescribe(upper[0], '2026-10-06', null), 'one exercise or the whole session: the same at five days')
+  const chest = s.templates.CHEST_5.exercises
+  assert.deepEqual(setsOf('2026-10-06', chest), [4, 4, 4, 4, 4, 4], 'five days: the program')
+  assert.ok(program.prescribeSession(chest, '2026-10-06', null).every((p) => !('planSets' in p)), 'five days: nothing added to the prescription')
+  assert.deepEqual(program.prescribeSession(chest, '2026-10-06', null)[0], prescribe(chest[0], '2026-10-06', null), 'one exercise or the whole session: the same at five days')
   assert.doesNotMatch(globalPrompt(s), /Je m’entraîne/)
 
   // Loads: the top of the range is asked of the plan's sets, not of the sets added to keep the volume.
@@ -325,7 +321,7 @@ test('fewer than five training days: sessions take more sets and the week keeps 
   assert.equal(loadDecision(exo([set(100, 12), set(100, 12), set(100, 12), set(100, 10, { flags: ['pain'] }), set(100, 9)], five3)), null, 'pain counts on every set')
 
   // One session a week is a rhythm, not a break after each of them.
-  const only = (days: number[]) => ({ schedule: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, days.includes(d) ? ('UPPER' as const) : null])) })
+  const only = (days: number[]) => ({ schedule: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, days.includes(d) ? ('CHEST_5' as const) : null])) })
   assert.deepEqual([[1], [1, 4], [6, 0], [1, 2, 4, 5, 6]].map((d) => program.scheduledGap(only(d))), [7, 4, 6, 2])
 
   // The choice survives a backup, and is on unless turned off.
@@ -341,11 +337,11 @@ test('re-entry after a pause follows the report thresholds', () => {
 })
 
 test('projection lays the rotation on the weekly schedule and a missed day shifts it', () => {
-  const s: AppState = { ...defaultState(), nextWorkoutType: 'UPPER' }
+  const s: AppState = { ...defaultState(), nextWorkoutType: 'CHEST_5' }
   const plan = projectSessions(s, '2026-10-04', '2026-09-26')
-  assert.deepEqual(plan.map((p) => `${p.date}:${p.type}`), ['2026-09-28:UPPER', '2026-09-29:LOWER', '2026-10-01:PUSH', '2026-10-02:PULL', '2026-10-03:LEGS'])
+  assert.deepEqual(plan.map((p) => `${p.date}:${p.type}`), ['2026-09-28:CHEST_5', '2026-09-29:BACK_5', '2026-10-01:SHOULDERS_5', '2026-10-02:LEGS_5', '2026-10-03:MIXED_5'])
   const late = projectSessions(s, '2026-10-02', '2026-09-29')
-  assert.equal(late[0].type, 'UPPER', 'a missed Monday is not skipped')
+  assert.equal(late[0].type, 'CHEST_5', 'a missed Monday is not skipped')
 })
 
 test('the plan path lands in the report band (82–84 kg from 93 kg)', () => {
@@ -371,14 +367,14 @@ test('comparison: same loads compare clean reps, record detection works', () => 
 
 test('coach update: parse a fenced JSON reply, preview, apply', () => {
   const s = defaultState()
-  const reply = 'Belle séance.\n```json\n{"type":"golgoth-plan-update","version":1,"summary":"Test","changes":[{"template":"PUSH","exerciseId":"incline-db-press","target":{"weight":22}},{"template":"PUSH","exerciseId":"cable-fly","action":"add","name":"Écarté poulie","unit":"kg","target":{"sets":2}},{"template":"UPPER","exerciseId":"dips","action":"remove"}]}\n```'
+  const reply = 'Belle séance.\n```json\n{"type":"golgoth-plan-update","version":1,"summary":"Test","changes":[{"template":"SHOULDERS_5","exerciseId":"overhead-press","target":{"weight":22}},{"template":"SHOULDERS_5","exerciseId":"cable-fly","action":"add","name":"Écarté poulie","unit":"kg","target":{"sets":2}},{"template":"CHEST_5","exerciseId":"dips","action":"remove"}]}\n```'
   const u = parsePlanUpdate(reply)
   assert.equal(u.changes.length, 3)
   assert.equal(previewPlanUpdate(s, u).map((p) => p.kind).join(','), 'update,add,remove')
   const next = applyPlanUpdate(s, u)
-  assert.equal(next.templates.PUSH.exercises.find((e) => e.exerciseId === 'incline-db-press')!.target.weight, 22)
-  assert.ok(next.templates.PUSH.exercises.some((e) => e.exerciseId === 'cable-fly'))
-  assert.ok(!next.templates.UPPER.exercises.some((e) => e.exerciseId === 'dips'))
+  assert.equal(next.templates.SHOULDERS_5.exercises.find((e) => e.exerciseId === 'overhead-press')!.target.weight, 22)
+  assert.ok(next.templates.SHOULDERS_5.exercises.some((e) => e.exerciseId === 'cable-fly'))
+  assert.ok(!next.templates.CHEST_5.exercises.some((e) => e.exerciseId === 'dips'))
   assert.equal(next.appliedPlanUpdates.at(-1)!.source, 'coach')
   // A calorie change made by the coach is dated like any other; the same figure, or no figure, dates nothing.
   assert.equal(next.nutritionTargets.caloriesChangedAt, undefined)
@@ -415,31 +411,29 @@ test('legacy backup: import, upgrade, finish a session', { skip: !BACKUP || !exi
   assert.equal(parsed.legacy, true)
   assert.equal(parsed.state.workouts.length, 26)
   assert.equal(parsed.photos.length, 2, 'duplicate photo removed')
-  const { state, changes } = upgradeToResearchProgram(parsed.state)
-  assert.ok(changes.some((c) => c.kind === 'added' && c.name === 'Hip thrust'))
-  assert.equal(state.nextWorkoutType, 'UPPER')
+  const { state, changes } = upgradeToCurrentProgram(parsed.state)
+  assert.ok(changes.some((c) => c.kind === 'added' && c.name === 'Développé couché'))
+  assert.equal(state.nextWorkoutType, program.rotationFor(program.trainingDays(state).length)[0])
   assert.equal(state.activeWorkout, null, 'empty draft dropped')
-  assert.equal(state.templates.UPPER.exercises.find((e) => e.exerciseId === 'chest-press')!.target.weight, 60)
-  assert.equal(state.templates.LOWER.exercises.find((e) => e.exerciseId === 'leg-press')!.target.weight, 130)
-  assert.equal(state.templates.LOWER.exercises.find((e) => e.exerciseId === 'hip-thrust')!.target.weight, null)
-  assert.ok(state.templates.LOWER.exercises.find((e) => e.exerciseId === 'leg-press')!.technique?.includes('siège 4'))
+  assert.equal(state.templates.LEGS_5.exercises.find((e) => e.exerciseId === 'leg-press')!.target.weight, 130)
+  assert.ok(state.templates.LEGS_5.exercises.find((e) => e.exerciseId === 'leg-press')!.technique?.includes('siège 4'))
   for (const t of ROTATION) assert.ok(state.templates[t].exercises.length >= 6)
   const withWeight: AppState = { ...state, bodyEntries: [...state.bodyEntries, { id: 'w', date: '2026-09-26', weight: 93, waist: null, arm: null, chest: null, shoulders: null }] }
   const g = goalWeightRange(withWeight, '2026-09-26')!
   assert.equal(`${g.min}–${g.max}`, '82–84')
   const w: Workout = {
-    id: 'x', sessionNumber: 27, type: 'UPPER', date: '2026-09-28', startedAt: '2026-09-28T16:00:00Z', completedAt: '2026-09-28T17:05:00Z', notes: '',
-    exercises: state.templates.UPPER.exercises.map((e) => ({ ...e, sets: [{ weight: e.target.weight, reps: 10, cleanReps: 10, flags: [], note: '', completed: true }], notes: '', skipped: false, validated: false, comparison: null })),
+    id: 'x', sessionNumber: 27, type: 'CHEST_5', date: '2026-09-28', startedAt: '2026-09-28T16:00:00Z', completedAt: '2026-09-28T17:05:00Z', notes: '',
+    exercises: state.templates.CHEST_5.exercises.map((e) => ({ ...e, sets: [{ weight: e.target.weight, reps: 10, cleanReps: 10, flags: [], note: '', completed: true }], notes: '', skipped: false, validated: false, comparison: null })),
   }
   const r = finalizeWorkout(state.workouts, w)
-  assert.equal(r.workout.exercises.length, 8)
+  assert.equal(r.workout.exercises.length, state.templates.CHEST_5.exercises.length)
   assert.ok(sessionPrompt(state, r.workout).includes('golgoth-plan-update'))
 })
 
 test('normalizeState is total on garbage', () => {
   const s = normalizeState({ workouts: [{ type: 'NOPE' }, null], templates: 3, bodyEntries: 'x' })
   assert.equal(s.workouts.length, 0)
-  assert.equal(Object.keys(s.templates).length, 5)
+  assert.deepEqual(Object.keys(s.templates).sort(), [...WORKOUT_TYPES].sort(), 'every sheet, the empty former ones included')
 })
 
 // ───────────────────────── Automatic loads ─────────────────────────
@@ -533,7 +527,7 @@ test('in session: far above the range → heavier next sets, far below → light
 
 test('two drops in a row remove one set until the end of the block', () => {
   const s = defaultState()
-  const t = s.templates.LOWER.exercises.find((e) => e.exerciseId === 'leg-press')!
+  const t = s.templates.LEGS_5.exercises.find((e) => e.exerciseId === 'leg-press')!
   const adjusted = { ...t, autoAdjust: { sets: -1, since: '2026-10-06', reason: 'baisse 2 séances de suite' } }
   assert.equal(prescribe(adjusted, '2026-10-13', null).sets, t.target.sets - 1)
   assert.equal(prescribe(adjusted, '2026-11-10', null).sets, t.target.sets, 'next block: back to the plan')
@@ -542,7 +536,7 @@ test('two drops in a row remove one set until the end of the block', () => {
 // ───────────────────────── Gyms ─────────────────────────
 
 function workout(id: string, date: string, gymId: string | undefined, exercises: WorkoutExercise[], n: number): Workout {
-  return { id, sessionNumber: n, type: 'LOWER', date, startedAt: `${date}T17:00:00Z`, completedAt: `${date}T18:00:00Z`, notes: '', exercises, gymId }
+  return { id, sessionNumber: n, type: 'LEGS_5', date, startedAt: `${date}T17:00:00Z`, completedAt: `${date}T18:00:00Z`, notes: '', exercises, gymId }
 }
 
 test('progression starts from the load really lifted, not from the target', () => {
@@ -670,7 +664,7 @@ test('sessions stay comparable when a load or the number of sets changes', () =>
   assert.equal(third.alerts.length, 1)
   assert.ok(third.changes.some((c) => c.kind === 'sets' && c.exerciseId === 'leg-press'))
   // Sparse schedule: the same exercise every 17 days, other sessions in between: still compared.
-  const sparse = (id: string, date: string, n: number): Workout => ({ ...workout(id, date, undefined, [exo([set(40, 10)], { exerciseId: 'ez-curl' })], n), type: 'UPPER' })
+  const sparse = (id: string, date: string, n: number): Workout => ({ ...workout(id, date, undefined, [exo([set(40, 10)], { exerciseId: 'ez-curl' })], n), type: 'CHEST_5' })
   ws = [...ws, sparse('g1', '2026-10-24', 31), sparse('g2', '2026-10-29', 32)]
   const later = run('f3b', '2026-11-05', exo([set(100, 5), set(100, 5), set(100, 4)]), 33)
   assert.equal(later.workout.exercises[0].comparison?.status, 'down', '17 days since the last leg press, but no break in training')
@@ -780,10 +774,10 @@ test('the fatigue signal has a margin: a drop counts from one rep per set on ave
   const tired = block([[11, 11, 10], [10, 10, 9], [9, 9, 8]])
   assert.equal(tired.last.alerts.length, 1)
   assert.match(tired.last.alerts[0], /nette baisse 2 séances de suite/)
-  assert.deepEqual(tired.last.changes.filter((c) => c.kind === 'sets').map((c) => [c.from, c.to, c.text]), [[3, 2, 'Nette baisse 2 séances de suite : 1 série de moins jusqu’à la fin du bloc']])
+  assert.deepEqual(tired.last.changes.filter((c) => c.kind === 'sets').map((c) => [c.from, c.to, c.text]), [[4, 3, 'Nette baisse 2 séances de suite : 1 série de moins jusqu’à la fin du bloc']], 'the sheet’s 4 sets of leg press')
   assert.equal(tired.last.generalDrop, false)
   // On the sheet the set comes off with today's words, whatever the words it was stored with.
-  const sheet = applyChange(s.templates, tired.last.changes.find((c) => c.kind === 'sets')!).LOWER.exercises.find((e) => e.exerciseId === 'leg-press')!
+  const sheet = applyChange(s.templates, tired.last.changes.find((c) => c.kind === 'sets')!).LEGS_5.exercises.find((e) => e.exerciseId === 'leg-press')!
   assert.deepEqual([sheet.autoAdjust?.sets, sheet.autoAdjust?.reason], [-1, 'nette baisse 2 séances de suite'])
   assert.ok(prescribe(sheet, '2026-10-20', null).notes.includes('−1 série (nette baisse 2 séances de suite)'))
   assert.ok(prescribe({ ...sheet, autoAdjust: { ...sheet.autoAdjust!, reason: 'down 2 sessions in a row' } }, '2026-10-20', null).notes.includes('−1 série (nette baisse 2 séances de suite)'))
@@ -816,8 +810,10 @@ test('the fatigue signal has a margin: a drop counts from one rep per set on ave
 
 test('an exercise two sessions have: followed like for like, one load per rep range', () => {
   const base = defaultState().templates
-  const sheets = (loads: Partial<Record<Workout['type'], Record<string, number | null>>>) =>
-    Object.fromEntries(Object.entries(base).map(([type, t]) => [type, { ...t, exercises: t.exercises.map((e) => (loads[type as Workout['type']]?.[e.exerciseId] !== undefined ? { ...e, target: { ...e.target, weight: loads[type as Workout['type']]![e.exerciseId] } } : e)) }])) as typeof base
+  // The program has the lat pulldown in both back sessions, 4 × 8–12: here Back & biceps does it heavy (6–10), both at 3 sets.
+  const heavy = Object.fromEntries(Object.entries(base).map(([type, t]) => [type, { ...t, exercises: t.exercises.map((e) => (e.exerciseId === 'lat-pulldown' ? { ...e, target: { ...e.target, sets: 3, ...(type === 'BACK_5' ? { minReps: 6, maxReps: 10 } : {}) } } : e)) }])) as typeof base
+  const sheets = (loads: Partial<Record<Workout['type'], Record<string, number | null>>>, from = base) =>
+    Object.fromEntries(Object.entries(from).map(([type, t]) => [type, { ...t, exercises: t.exercises.map((e) => (loads[type as Workout['type']]?.[e.exerciseId] !== undefined ? { ...e, target: { ...e.target, weight: loads[type as Workout['type']]![e.exerciseId] } } : e)) }])) as typeof base
   // The exercise as a session builds it: its target is the sheet's load at the gym of the session.
   const live = (tpl: typeof base, type: Workout['type'], id: string, sets: WorkoutSet[], gymId = 'main'): WorkoutExercise => {
     const t = tpl[type].exercises.find((e) => e.exerciseId === id)!
@@ -836,25 +832,25 @@ test('an exercise two sessions have: followed like for like, one load per rep ra
     return { out, ws }
   }
 
-  // Lat pulldown: 6–10 heavy in Pull, 8–12 lighter in Upper. One rep per set lost at every session.
-  const two = sheets({ PULL: { 'lat-pulldown': 55 }, UPPER: { 'lat-pulldown': 50 } })
+  // Lat pulldown: 6–10 heavy in Back & biceps, 8–12 lighter in the mixed session. One rep per set lost at every session.
+  const two = sheets({ BACK_5: { 'lat-pulldown': 55 }, MIXED_5: { 'lat-pulldown': 50 } }, heavy)
   const lat = play(two, [
-    ['PULL', 'lat-pulldown', 55, [10, 10, 9]], ['UPPER', 'lat-pulldown', 50, [12, 11, 11]],
-    ['PULL', 'lat-pulldown', 55, [9, 9, 8]], ['UPPER', 'lat-pulldown', 50, [11, 10, 10]],
-    ['PULL', 'lat-pulldown', 55, [8, 8, 7]], ['UPPER', 'lat-pulldown', 50, [10, 9, 9]],
+    ['BACK_5', 'lat-pulldown', 55, [10, 10, 9]], ['MIXED_5', 'lat-pulldown', 50, [12, 11, 11]],
+    ['BACK_5', 'lat-pulldown', 55, [9, 9, 8]], ['MIXED_5', 'lat-pulldown', 50, [11, 10, 10]],
+    ['BACK_5', 'lat-pulldown', 55, [8, 8, 7]], ['MIXED_5', 'lat-pulldown', 50, [10, 9, 9]],
   ])
   const verdict = (r: ReturnType<typeof finalizeWorkout>) => r.workout.exercises[0].comparison!
   // The first session in each range is its baseline: no verdict between two prescriptions.
   assert.deepEqual([verdict(lat.out[1]).status, verdict(lat.out[1]).detail], ['new-baseline', 'Première séance dans cette fourchette de répétitions.'])
-  // Then each range is compared with itself: Pull with the Pull before, through the Upper session in between.
+  // Then each range is compared with itself: the heavy session with the heavy one before, through the other session in between.
   assert.deepEqual([verdict(lat.out[2]).status, verdict(lat.out[2]).deltaCleanReps, verdict(lat.out[2]).previousSetReps], ['down', -3, [10, 10, 9]])
   assert.deepEqual([verdict(lat.out[3]).status, verdict(lat.out[3]).previousSetReps], ['down', [12, 11, 11]])
   // Two clear drops in a row in one range: the signal fires there, and the set comes off that session's sheet only.
   assert.deepEqual(lat.out.map((r) => r.alerts.length), [0, 0, 0, 0, 1, 1])
   const cut = lat.out[4].changes.find((c) => c.kind === 'sets')!
-  assert.deepEqual([cut.type, cut.also], ['PULL', undefined])
+  assert.deepEqual([cut.type, cut.also], ['BACK_5', undefined])
   const afterCut = applyChange(two, cut)
-  assert.deepEqual([of(afterCut, 'PULL', 'lat-pulldown').autoAdjust?.sets, of(afterCut, 'UPPER', 'lat-pulldown').autoAdjust], [-1, undefined])
+  assert.deepEqual([of(afterCut, 'BACK_5', 'lat-pulldown').autoAdjust?.sets, of(afterCut, 'MIXED_5', 'lat-pulldown').autoAdjust], [-1, undefined])
   // previousPerformance: the same range first, the last one anywhere without it.
   assert.equal(previousPerformance(lat.ws, 'lat-pulldown', undefined, 'main', { minReps: 6, maxReps: 10 })?.workout.id, 't4')
   assert.equal(previousPerformance(lat.ws, 'lat-pulldown', undefined, 'main', { minReps: 10, maxReps: 15 })?.workout.id, 't5')
@@ -864,42 +860,49 @@ test('an exercise two sessions have: followed like for like, one load per rep ra
   const edited = exo([set(100, 10), set(100, 10), set(100, 10)], { target: { weight: 100, sets: 3, minReps: 6, maxReps: 10, restSeconds: 150, rir: '1–2' } })
   assert.deepEqual([compareExercise(edited, exo([set(100, 10), set(100, 10), set(100, 9)]), [], false).headline, compareExercise({ ...edited, sets: [set(110, 8), set(110, 8), set(110, 7)] }, exo([set(100, 10), set(100, 10), set(100, 9)]), [], false).status], ['+1 RÉPÉTITION', 'new-baseline'])
   // The heavy range moves its own load: the other sheet keeps its own.
-  const top = play(two, [['PULL', 'lat-pulldown', 55, [10, 10, 10]]]).out[0].changes[0]
+  const top = play(two, [['BACK_5', 'lat-pulldown', 55, [10, 10, 10]]]).out[0].changes[0]
   assert.deepEqual([top.kind, top.to, top.also], ['up', 57.5, undefined])
-  assert.equal(of(applyChange(two, top), 'UPPER', 'lat-pulldown').target.weight, 50)
+  assert.equal(of(applyChange(two, top), 'MIXED_5', 'lat-pulldown').target.weight, 50)
 
-  // Leg curl: 10–15 in Lower and in Legs. One exercise in one range has one load.
-  const same = sheets({ LOWER: { 'leg-curl': 40 }, LEGS: { 'leg-curl': 40 } })
-  const up = play(same, [['LOWER', 'leg-curl', 40, [15, 15, 15]]]).out[0].changes[0]
-  assert.deepEqual([up.kind, up.from, up.to, up.also], ['up', 40, 42.5, ['LEGS']])
+  // Lat pulldown as the program writes it: 8–12 in both back sessions. One exercise in one range has one load.
+  const same = sheets({ BACK_5: { 'lat-pulldown': 40 }, MIXED_5: { 'lat-pulldown': 40 } })
+  const up = play(same, [['BACK_5', 'lat-pulldown', 40, [12, 12, 12, 12]]]).out[0].changes[0]
+  assert.deepEqual([up.kind, up.from, up.to, up.also], ['up', 40, 42.5, ['MIXED_5']])
   const raised = applyChange(same, up)
-  assert.deepEqual([of(raised, 'LOWER', 'leg-curl').target.weight, of(raised, 'LEGS', 'leg-curl').target.weight], [42.5, 42.5])
+  assert.deepEqual([of(raised, 'BACK_5', 'lat-pulldown').target.weight, of(raised, 'MIXED_5', 'lat-pulldown').target.weight], [42.5, 42.5])
   const undone = applyChange(raised, up, true)
-  assert.deepEqual([of(undone, 'LOWER', 'leg-curl').target.weight, of(undone, 'LEGS', 'leg-curl').target.weight], [40, 40])
+  assert.deepEqual([of(undone, 'BACK_5', 'lat-pulldown').target.weight, of(undone, 'MIXED_5', 'lat-pulldown').target.weight], [40, 40])
   // A sheet edited since keeps what was typed, in both directions.
-  const typed = sheets({ LOWER: { 'leg-curl': 40 }, LEGS: { 'leg-curl': 47.5 } })
-  assert.equal(of(applyChange(typed, up), 'LEGS', 'leg-curl').target.weight, 47.5)
-  assert.equal(of(applyChange({ ...raised, LEGS: typed.LEGS }, up, true), 'LEGS', 'leg-curl').target.weight, 47.5)
+  const typed = sheets({ BACK_5: { 'lat-pulldown': 40 }, MIXED_5: { 'lat-pulldown': 47.5 } })
+  assert.equal(of(applyChange(typed, up), 'MIXED_5', 'lat-pulldown').target.weight, 47.5)
+  assert.equal(of(applyChange({ ...raised, MIXED_5: typed.MIXED_5 }, up, true), 'MIXED_5', 'lat-pulldown').target.weight, 47.5)
   // Sheets that were not at the same load each keep their own.
-  const apart = sheets({ LOWER: { 'leg-curl': 40 }, LEGS: { 'leg-curl': 45 } })
-  assert.equal(play(apart, [['LOWER', 'leg-curl', 40, [15, 15, 15]]]).out[0].changes[0].also, undefined)
+  const apart = sheets({ BACK_5: { 'lat-pulldown': 40 }, MIXED_5: { 'lat-pulldown': 45 } })
+  assert.equal(play(apart, [['BACK_5', 'lat-pulldown', 40, [12, 12, 12, 12]]]).out[0].changes[0].also, undefined)
   // A trial session sets the starting load of both sheets; each split establishes its own performance baseline.
-  const trial = play(base, [['LOWER', 'leg-curl', 40, [12, 12, 11]], ['LEGS', 'leg-curl', 40, [12, 11, 11]]])
+  const trial = play(base, [['BACK_5', 'lat-pulldown', 40, [12, 12, 11, 11]], ['MIXED_5', 'lat-pulldown', 40, [12, 11, 11, 10]]])
   const start = trial.out[0].changes[0]
-  assert.deepEqual([start.kind, start.to, start.also], ['baseline', 40, ['LEGS']])
-  assert.equal(of(applyChange(base, start), 'LEGS', 'leg-curl').target.weight, 40)
+  // Every sheet that has it in that range takes it, those of the other programs included: changing the number of days finds the load.
+  assert.deepEqual([start.kind, start.to, start.also], ['baseline', 40, ['PULL', 'BACK_4', 'MIXED_5', 'FULL']])
+  assert.equal(of(applyChange(base, start), 'MIXED_5', 'lat-pulldown').target.weight, 40)
   assert.deepEqual([verdict(trial.out[1]).status, verdict(trial.out[1]).deltaCleanReps, verdict(trial.out[1]).contextReason], ['new-baseline', null, 'workout-type-changed'])
   // At a second gym the machine's load there moves in both sheets, and the first gym's stays.
-  const there = Object.fromEntries(Object.entries(same).map(([type, t]) => [type, { ...t, exercises: t.exercises.map((e) => (e.exerciseId === 'leg-curl' ? { ...e, gymLoads: { basic: 30 } } : e)) }])) as typeof base
-  const away = play(there, [['LOWER', 'leg-curl', 30, [15, 15, 15]]], 'basic').out[0].changes[0]
-  assert.deepEqual([away.gymId, away.from, away.to, away.also], ['basic', 30, 32.5, ['LEGS']])
+  const there = Object.fromEntries(Object.entries(same).map(([type, t]) => [type, { ...t, exercises: t.exercises.map((e) => (e.exerciseId === 'lat-pulldown' && (type === 'BACK_5' || type === 'MIXED_5') ? { ...e, gymLoads: { basic: 30 } } : e)) }])) as typeof base
+  const away = play(there, [['BACK_5', 'lat-pulldown', 30, [12, 12, 12, 12]]], 'basic').out[0].changes[0]
+  assert.deepEqual([away.gymId, away.from, away.to, away.also], ['basic', 30, 32.5, ['MIXED_5']])
   const moved = applyChange(there, away)
-  assert.deepEqual([loadAt(of(moved, 'LOWER', 'leg-curl'), 'basic'), loadAt(of(moved, 'LEGS', 'leg-curl'), 'basic'), of(moved, 'LEGS', 'leg-curl').target.weight], [32.5, 32.5, 40])
+  assert.deepEqual([loadAt(of(moved, 'BACK_5', 'lat-pulldown'), 'basic'), loadAt(of(moved, 'MIXED_5', 'lat-pulldown'), 'basic'), of(moved, 'MIXED_5', 'lat-pulldown').target.weight], [32.5, 32.5, 40])
 })
 
 test('after the fact: changes can be undone later, the last session corrected, a deleted one leaves no trace', () => {
   configurePlan(DEFAULT_GOAL)
-  const base = defaultState()
+  // Three sets of leg press, leg curl and bench press, so that three logged sets are the whole sheet; and the leg
+  // curl in the mixed session too, so that it has one twin sheet in the 5-day rotation (the other programs' are left out).
+  const program5 = defaultState()
+  const fiveDays = ['CHEST_5', 'BACK_5', 'SHOULDERS_5', 'LEGS_5', 'MIXED_5']
+  const threeSets = Object.fromEntries(Object.entries(program5.templates).map(([type, t]) => [type, { ...t, exercises: t.exercises.filter((e) => fiveDays.includes(type) || e.exerciseId !== 'leg-curl').map((e) => (['leg-press', 'leg-curl', 'bench-press'].includes(e.exerciseId) ? { ...e, target: { ...e.target, sets: 3 } } : e)) }])) as AppState['templates']
+  const curl = threeSets.LEGS_5.exercises.find((e) => e.exerciseId === 'leg-curl')!
+  const base: AppState = { ...program5, templates: { ...threeSets, MIXED_5: { ...threeSets.MIXED_5, exercises: [...threeSets.MIXED_5.exercises, structuredClone(curl)] } } }
   const withLoads = (loads: Record<string, number>) =>
     Object.fromEntries(Object.entries(base.templates).map(([type, t]) => [type, { ...t, exercises: t.exercises.map((e) => (loads[e.exerciseId] !== undefined ? { ...e, target: { ...e.target, weight: loads[e.exerciseId] } } : e)) }])) as typeof base.templates
   const of = (tpl: typeof base.templates, type: Workout['type'], id: string) => tpl[type].exercises.find((e) => e.exerciseId === id)!
@@ -910,13 +913,13 @@ test('after the fact: changes can be undone later, the last session corrected, a
   // The app's own flow: a session in progress, then finished.
   const finish = (st: AppState, id: string, date: string, type: Workout['type'], exercises: [string, number[]][]): AppState =>
     finishedState({ ...st, activeWorkout: { id, type, date, startedAt: `${date}T17:00:00.000Z`, notes: '', timerEndAt: null, timer: null, exercises: exercises.map(([ex, reps]) => live(st.templates, type, ex, reps)), reentry: st.reentry } }, `${date}T18:00:00.000Z`, date)!.state
-  const start: AppState = { ...base, templates: withLoads({ 'leg-press': 100, 'leg-curl': 40, 'chest-press': 60 }), nextWorkoutType: 'LOWER' }
-  const s1 = finish(start, 'a1', '2026-10-06', 'LOWER', [['leg-press', [12, 12, 12]], ['leg-curl', [12, 12, 11]]])
+  const start: AppState = { ...base, templates: withLoads({ 'leg-press': 100, 'leg-curl': 40, 'bench-press': 60 }), nextWorkoutType: 'LEGS_5' }
+  const s1 = finish(start, 'a1', '2026-10-06', 'LEGS_5', [['leg-press', [12, 12, 12]], ['leg-curl', [12, 12, 11]]])
   const a1 = s1.workouts[0]
-  assert.deepEqual([s1.activeWorkout, s1.nextWorkoutType, s1.lastCompletedWorkoutId, s1.completedSessions, a1.sessionNumber, a1.completedAt], [null, 'PUSH', 'a1', 1, 1, '2026-10-06T18:00:00.000Z'])
+  assert.deepEqual([s1.activeWorkout, s1.nextWorkoutType, s1.lastCompletedWorkoutId, s1.completedSessions, a1.sessionNumber, a1.completedAt], [null, 'MIXED_5', 'a1', 1, 1, '2026-10-06T18:00:00.000Z'])
   // The change is kept with the session, not only on the screen that follows it.
   assert.deepEqual(a1.changes?.map((c) => [c.exerciseId, c.kind, c.from, c.to]), [['leg-press', 'up', 100, 105]])
-  assert.equal(of(s1.templates, 'LOWER', 'leg-press').target.weight, 105)
+  assert.equal(of(s1.templates, 'LEGS_5', 'leg-press').target.weight, 105)
   assert.deepEqual(s1.appliedPlanUpdates.map((u) => [u.updateId, u.summary]), [['auto-a1', 'Ajustement automatique : Presse à cuisses 100 → 105\u202fkg.']])
   assert.deepEqual(finalizeWorkout([], workout('z', '2026-10-06', undefined, [exo([set(100, 10), set(100, 9), set(100, 8)])], 1), base.templates).workout.changes, [], 'a session that changes nothing says so with an empty list')
   const press = a1.changes![0]
@@ -925,23 +928,23 @@ test('after the fact: changes can be undone later, the last session corrected, a
   assert.deepEqual(findChange(s1.workouts, press.id)?.source.id, 'a1')
   // Undone: the sheet is back, and the change can be applied again.
   const undone = { ...s1, templates: applyChange(s1.templates, press, true) }
-  assert.deepEqual([of(undone.templates, 'LOWER', 'leg-press').target.weight, stateOf(undone)], [100, 'open'])
+  assert.deepEqual([of(undone.templates, 'LEGS_5', 'leg-press').target.weight, stateOf(undone)], [100, 'open'])
   assert.equal(stateOf({ ...undone, templates: applyChange(undone.templates, press) }), 'applied')
   // A sheet edited since, or an exercise taken out of it: nothing left to undo.
   assert.equal(stateOf({ ...s1, templates: withLoads({ 'leg-press': 110 }) }), 'gone')
-  assert.equal(stateOf({ ...s1, templates: { ...s1.templates, LOWER: { ...s1.templates.LOWER, exercises: s1.templates.LOWER.exercises.filter((e) => e.exerciseId !== 'leg-press') } } }), 'gone')
+  assert.equal(stateOf({ ...s1, templates: { ...s1.templates, LEGS_5: { ...s1.templates.LEGS_5, exercises: s1.templates.LEGS_5.exercises.filter((e) => e.exerciseId !== 'leg-press') } } }), 'gone')
   // Another session since does not replace it, unless it did that exercise again.
-  const s2 = finish(s1, 'a2', '2026-10-07', 'UPPER', [['chest-press', [10, 10, 10]]])
+  const s2 = finish(s1, 'a2', '2026-10-07', 'CHEST_5', [['bench-press', [12, 12, 12]]])
   assert.equal(stateOf(s2), 'applied')
-  const s3 = finish(s2, 'a3', '2026-10-13', 'LOWER', [['leg-press', [9, 9, 8]]])
+  const s3 = finish(s2, 'a3', '2026-10-13', 'LEGS_5', [['leg-press', [9, 9, 8]]])
   assert.equal(stateOf(s3), 'gone', 'the leg press was done again: its last session has the last word')
   assert.equal(stateOf(s3, s2.workouts[1].changes![0], s2.workouts[1]), 'applied')
 
   // One set less after two clear drops: undone while the block lasts, gone once it is over.
   let d = start
-  for (const [i, reps] of [[11, 11, 10], [10, 10, 9], [9, 9, 8]].entries()) d = finish(d, `d${i}`, addDays('2026-10-06', 7 * i), 'LOWER', [['leg-press', reps]])
+  for (const [i, reps] of [[11, 11, 10], [10, 10, 9], [9, 9, 8]].entries()) d = finish(d, `d${i}`, addDays('2026-10-06', 7 * i), 'LEGS_5', [['leg-press', reps]])
   const cut = d.workouts[2].changes!.find((c) => c.kind === 'sets')!
-  assert.equal(of(d.templates, 'LOWER', 'leg-press').autoAdjust?.sets, -1)
+  assert.equal(of(d.templates, 'LEGS_5', 'leg-press').autoAdjust?.sets, -1)
   assert.equal(changeState(d.templates, cut, d.workouts[2], d.workouts, '2026-10-21'), 'applied')
   assert.equal(changeState(applyChange(d.templates, cut, true), cut, d.workouts[2], d.workouts, '2026-10-21'), 'open')
   assert.equal(changeState(d.templates, cut, d.workouts[2], d.workouts, '2026-11-20'), 'gone', 'the block is over')
@@ -952,19 +955,19 @@ test('after the fact: changes can be undone later, the last session corrected, a
   for (const st of [noCut, { ...noCut, workouts: [d.workouts[0], d.workouts[1], d2bare] }]) {
     const after = corrected(st)
     const offered = after.workouts[2].changes!.find((c) => c.kind === 'sets')!
-    assert.deepEqual([of(after.templates, 'LOWER', 'leg-press').autoAdjust, changeState(after.templates, offered, after.workouts[2], after.workouts, '2026-10-21')], [undefined, 'open'])
+    assert.deepEqual([of(after.templates, 'LEGS_5', 'leg-press').autoAdjust, changeState(after.templates, offered, after.workouts[2], after.workouts, '2026-10-21')], [undefined, 'open'])
   }
-  assert.equal(of(corrected(d).templates, 'LOWER', 'leg-press').autoAdjust?.sets, -1, 'in place, it stays in place')
+  assert.equal(of(corrected(d).templates, 'LEGS_5', 'leg-press').autoAdjust?.sets, -1, 'in place, it stays in place')
 
   // Deleting a session: what it changed and what the sheets still hold goes with it.
   const gone = withoutWorkout(s1, 'a1', '2026-10-07')
-  assert.deepEqual([gone.workouts.length, gone.completedSessions, gone.lastCompletedWorkoutId, gone.nextWorkoutType], [0, 0, null, 'LOWER'])
-  assert.equal(of(gone.templates, 'LOWER', 'leg-press').target.weight, 100)
+  assert.deepEqual([gone.workouts.length, gone.completedSessions, gone.lastCompletedWorkoutId, gone.nextWorkoutType], [0, 0, null, 'LEGS_5'])
+  assert.equal(of(gone.templates, 'LEGS_5', 'leg-press').target.weight, 100)
   assert.deepEqual(gone.appliedPlanUpdates, [])
   // An older one: its change was replaced since and stays; the rotation is not touched.
   const older = withoutWorkout(s3, 'a1', '2026-10-14')
   assert.deepEqual([older.workouts.map((w) => w.id), older.nextWorkoutType, older.lastCompletedWorkoutId], [['a2', 'a3'], s3.nextWorkoutType, 'a3'])
-  assert.equal(of(older.templates, 'LOWER', 'leg-press').target.weight, of(s3.templates, 'LOWER', 'leg-press').target.weight)
+  assert.equal(of(older.templates, 'LEGS_5', 'leg-press').target.weight, of(s3.templates, 'LEGS_5', 'leg-press').target.weight)
   assert.equal(withoutWorkout(s3, 'nope'), s3)
   assert.equal(lastFinished(s3.workouts)?.id, 'a3')
 
@@ -973,8 +976,8 @@ test('after the fact: changes can be undone later, the last session corrected, a
   const open = reopenedState(s1, 'a1')!
   assert.equal(reopenedState(open, 'a1'), null, 'not while a session is in progress')
   // Nothing has moved yet: the session is still in the history, its change still on the sheet.
-  assert.deepEqual([open.workouts.length, open.nextWorkoutType, of(open.templates, 'LOWER', 'leg-press').target.weight], [1, 'PUSH', 105])
-  assert.deepEqual([open.activeWorkout!.id, open.activeWorkout!.date, open.activeWorkout!.type, open.activeWorkout!.reopened], ['a1', '2026-10-06', 'LOWER', { completedAt: a1.completedAt }])
+  assert.deepEqual([open.workouts.length, open.nextWorkoutType, of(open.templates, 'LEGS_5', 'leg-press').target.weight], [1, 'MIXED_5', 105])
+  assert.deepEqual([open.activeWorkout!.id, open.activeWorkout!.date, open.activeWorkout!.type, open.activeWorkout!.reopened], ['a1', '2026-10-06', 'LEGS_5', { completedAt: a1.completedAt }])
   assert.deepEqual(open.activeWorkout!.exercises.map((e) => [e.exerciseId, e.sets.map((x) => x.reps), e.comparison]), [['leg-press', [12, 12, 12], null], ['leg-curl', [12, 12, 11], null]])
   // Dropping the correction (the draft is discarded) leaves everything as it was.
   assert.deepEqual({ ...open, activeWorkout: null }, s1)
@@ -983,83 +986,83 @@ test('after the fact: changes can be undone later, the last session corrected, a
   const b1 = fixed.workouts[0]
   assert.deepEqual([fixed.workouts.length, b1.id, b1.sessionNumber, b1.completedAt, b1.changes], [1, 'a1', 1, '2026-10-06T18:00:00.000Z', []])
   assert.deepEqual(b1.exercises[0].sets.map((x) => x.reps), [12, 12, 10])
-  assert.equal(of(fixed.templates, 'LOWER', 'leg-press').target.weight, 100)
-  assert.deepEqual([fixed.nextWorkoutType, fixed.completedSessions, fixed.lastCompletedWorkoutId, fixed.appliedPlanUpdates.length, fixed.activeWorkout], ['PUSH', 1, 'a1', 0, null], 'the rotation moved the first time, not again')
+  assert.equal(of(fixed.templates, 'LEGS_5', 'leg-press').target.weight, 100)
+  assert.deepEqual([fixed.nextWorkoutType, fixed.completedSessions, fixed.lastCompletedWorkoutId, fixed.appliedPlanUpdates.length, fixed.activeWorkout], ['MIXED_5', 1, 'a1', 0, null], 'the rotation moved the first time, not again')
   // The other way round: a set typed too low is fixed, and the load goes up as it should have.
-  const low = finish(start, 'c1', '2026-10-06', 'LOWER', [['leg-press', [12, 12, 2]]])
-  assert.equal(of(low.templates, 'LOWER', 'leg-press').target.weight, 100)
+  const low = finish(start, 'c1', '2026-10-06', 'LEGS_5', [['leg-press', [12, 12, 2]]])
+  assert.equal(of(low.templates, 'LEGS_5', 'leg-press').target.weight, 100)
   const lowOpen = reopenedState(low, 'c1')!
   const raised = finishedState({ ...lowOpen, activeWorkout: { ...lowOpen.activeWorkout!, exercises: [{ ...lowOpen.activeWorkout!.exercises[0], sets: [set(100, 12), set(100, 12), set(100, 12)] }] } }, '2026-10-08T09:00:00.000Z', '2026-10-08')!.state
-  assert.deepEqual([of(raised.templates, 'LOWER', 'leg-press').target.weight, raised.workouts[0].changes?.[0].to, raised.appliedPlanUpdates.map((u) => u.updateId)], [105, 105, ['auto-c1']])
+  assert.deepEqual([of(raised.templates, 'LEGS_5', 'leg-press').target.weight, raised.workouts[0].changes?.[0].to, raised.appliedPlanUpdates.map((u) => u.updateId)], [105, 105, ['auto-c1']])
   // A raise the lifter had undone stays undone when the corrected session asks for it again.
   const refused = revertedState(s1, press.id, '2026-10-07')
-  assert.deepEqual([of(refused.templates, 'LOWER', 'leg-press').target.weight, revertedState(refused, press.id, '2026-10-07') === refused], [100, true])
+  assert.deepEqual([of(refused.templates, 'LEGS_5', 'leg-press').target.weight, revertedState(refused, press.id, '2026-10-07') === refused], [100, true])
   const refusedOpen = reopenedState(refused, 'a1')!
   const again = finishedState({ ...refusedOpen, activeWorkout: { ...refusedOpen.activeWorkout!, exercises: refusedOpen.activeWorkout!.exercises.map((e) => (e.exerciseId === 'leg-curl' ? { ...e, sets: [set(40, 12), set(40, 12), set(40, 10)] } : e)) } }, '2026-10-08T09:00:00.000Z', '2026-10-08')!.state
-  assert.deepEqual([of(again.templates, 'LOWER', 'leg-press').target.weight, again.workouts[0].changes?.map((c) => [c.exerciseId, c.to])], [100, [['leg-press', 105]]])
+  assert.deepEqual([of(again.templates, 'LEGS_5', 'leg-press').target.weight, again.workouts[0].changes?.map((c) => [c.exerciseId, c.to])], [100, [['leg-press', 105]]])
   assert.deepEqual(again.appliedPlanUpdates, refused.appliedPlanUpdates, 'the plan did not change: neither does its history')
   assert.equal(changeState(again.templates, again.workouts[0].changes![0], again.workouts[0], again.workouts, '2026-10-08'), 'open', 'still there to be applied')
-  assert.equal(of(appliedState(again, [again.workouts[0].changes![0].id], '2026-10-08T10:00:00.000Z', '2026-10-08').templates, 'LOWER', 'leg-press').target.weight, 105)
+  assert.equal(of(appliedState(again, [again.workouts[0].changes![0].id], '2026-10-08T10:00:00.000Z', '2026-10-08').templates, 'LEGS_5', 'leg-press').target.weight, 105)
   // A load typed on the sheet since the session stays: the corrected session does not write over it.
-  const typed = { ...low, templates: withLoads({ 'leg-press': 110, 'leg-curl': 40, 'chest-press': 60 }) }
+  const typed = { ...low, templates: withLoads({ 'leg-press': 110, 'leg-curl': 40, 'bench-press': 60 }) }
   const typedOpen = reopenedState(typed, 'c1')!
   const kept = finishedState({ ...typedOpen, activeWorkout: { ...typedOpen.activeWorkout!, exercises: [{ ...typedOpen.activeWorkout!.exercises[0], sets: [set(100, 12), set(100, 12), set(100, 12)] }] } }, '2026-10-08T09:00:00.000Z', '2026-10-08')!.state
-  assert.deepEqual([of(kept.templates, 'LOWER', 'leg-press').target.weight, kept.workouts[0].changes?.[0].to, kept.appliedPlanUpdates.length], [110, 105, 0])
+  assert.deepEqual([of(kept.templates, 'LEGS_5', 'leg-press').target.weight, kept.workouts[0].changes?.[0].to, kept.appliedPlanUpdates.length], [110, 105, 0])
   assert.equal(changeState(kept.templates, kept.workouts[0].changes![0], kept.workouts[0], kept.workouts, '2026-10-08'), 'gone')
   // A session finished again without a change is the same session: verdicts, changes, sheets.
   const same = finishedState(reopenedState(s2, 'a2')!, '2026-10-09T09:00:00.000Z', '2026-10-09')!.state
   assert.deepEqual([same.workouts, same.templates, same.nextWorkoutType], [s2.workouts, s2.templates, s2.nextWorkoutType])
   // A return after a break is counted down once, the first time.
   const reentry = program.reentryForGap(10)!
-  const r1 = finish({ ...start, reentry }, 'r1', '2026-10-06', 'LOWER', [['leg-curl', [12, 12, 11]]])
+  const r1 = finish({ ...start, reentry }, 'r1', '2026-10-06', 'LEGS_5', [['leg-curl', [12, 12, 11]]])
   assert.deepEqual([r1.reentry?.sessionsLeft ?? 0, r1.workouts[0].reentry], [reentry.sessionsLeft - 1, reentry])
   const r1again = finishedState(reopenedState(r1, 'r1')!, '2026-10-07T09:00:00.000Z', '2026-10-07')!.state
   assert.deepEqual(r1again.reentry, r1.reentry)
   assert.deepEqual(withoutWorkout(r1, 'r1', '2026-10-07').reentry, reentry, 'deleted, the session gives its turn back')
   // Without automatic loads, a change applied by hand stays applied when the corrected session asks for the same one.
   const manual: AppState = { ...start, prefs: { ...start.prefs, autoLoad: false } }
-  const m1 = finish(manual, 'm1', '2026-10-06', 'LOWER', [['leg-press', [12, 12, 12]], ['leg-curl', [15, 15, 15]]])
-  assert.deepEqual([of(m1.templates, 'LOWER', 'leg-press').target.weight, m1.workouts[0].changes?.length], [100, 2], 'proposed, not applied')
+  const m1 = finish(manual, 'm1', '2026-10-06', 'LEGS_5', [['leg-press', [12, 12, 12]], ['leg-curl', [15, 15, 15]]])
+  assert.deepEqual([of(m1.templates, 'LEGS_5', 'leg-press').target.weight, m1.workouts[0].changes?.length], [100, 2], 'proposed, not applied')
   const byHand = { ...m1, templates: applyChange(m1.templates, m1.workouts[0].changes![0]) }
   const m1again = finishedState(reopenedState(byHand, 'm1')!, '2026-10-07T09:00:00.000Z', '2026-10-07')!.state
-  assert.deepEqual([of(m1again.templates, 'LOWER', 'leg-press').target.weight, of(m1again.templates, 'LOWER', 'leg-curl').target.weight], [105, 40])
+  assert.deepEqual([of(m1again.templates, 'LEGS_5', 'leg-press').target.weight, of(m1again.templates, 'LEGS_5', 'leg-curl').target.weight], [105, 40])
   assert.deepEqual(m1again.appliedPlanUpdates, byHand.appliedPlanUpdates, 'applied by hand: no automatic adjustment appears in the history')
 
   // Applied by hand, a change moves the twin sheets that are still in step, and remembers which: undone, it puts back those only.
-  const twins: AppState = { ...manual, templates: withLoads({ 'leg-press': 100, 'leg-curl': 40, 'chest-press': 60 }) }
-  const t1 = finish(twins, 't1', '2026-10-06', 'LOWER', [['leg-curl', [15, 15, 15]]])
+  const twins: AppState = { ...manual, templates: withLoads({ 'leg-press': 100, 'leg-curl': 40, 'bench-press': 60 }) }
+  const t1 = finish(twins, 't1', '2026-10-06', 'LEGS_5', [['leg-curl', [15, 15, 15]]])
   const proposal = t1.workouts[0].changes![0]
-  assert.deepEqual([proposal.also, of(t1.templates, 'LEGS', 'leg-curl').target.weight], [['LEGS'], 40])
+  assert.deepEqual([proposal.also, of(t1.templates, 'MIXED_5', 'leg-curl').target.weight], [['MIXED_5'], 40])
   const both = appliedState(t1, [proposal.id], '2026-10-07T10:00:00.000Z', '2026-10-07')
-  assert.deepEqual([of(both.templates, 'LOWER', 'leg-curl').target.weight, of(both.templates, 'LEGS', 'leg-curl').target.weight, both.workouts[0].changes![0].also], [42.5, 42.5, ['LEGS']])
+  assert.deepEqual([of(both.templates, 'LEGS_5', 'leg-curl').target.weight, of(both.templates, 'MIXED_5', 'leg-curl').target.weight, both.workouts[0].changes![0].also], [42.5, 42.5, ['MIXED_5']])
   assert.equal(both.appliedPlanUpdates.at(-1)?.summary, 'Charges mises à jour : Leg curl assis 40 → 42,5 kg.')
   assert.equal(appliedState(both, [proposal.id]), both, 'applied once')
   const backBoth = revertedState(both, proposal.id, '2026-10-07')
-  assert.deepEqual([of(backBoth.templates, 'LOWER', 'leg-curl').target.weight, of(backBoth.templates, 'LEGS', 'leg-curl').target.weight], [40, 40])
+  assert.deepEqual([of(backBoth.templates, 'LEGS_5', 'leg-curl').target.weight, of(backBoth.templates, 'MIXED_5', 'leg-curl').target.weight], [40, 40])
   // The Legs sheet typed by hand to the same figure before the change was applied is not one the change moved.
-  const legs = (st: AppState, patch: Partial<typeof start.templates.LEGS.exercises[number]['target']>): AppState => ({ ...st, templates: { ...st.templates, LEGS: { ...st.templates.LEGS, exercises: st.templates.LEGS.exercises.map((e) => (e.exerciseId === 'leg-curl' ? { ...e, target: { ...e.target, ...patch } } : e)) } } })
+  const legs = (st: AppState, patch: Partial<typeof start.templates.MIXED_5.exercises[number]['target']>): AppState => ({ ...st, templates: { ...st.templates, MIXED_5: { ...st.templates.MIXED_5, exercises: st.templates.MIXED_5.exercises.map((e) => (e.exerciseId === 'leg-curl' ? { ...e, target: { ...e.target, ...patch } } : e)) } } })
   const typedTwin = appliedState(legs(t1, { weight: 42.5 }), [proposal.id], '2026-10-07T10:00:00.000Z', '2026-10-07')
   assert.equal(typedTwin.workouts[0].changes![0].also, undefined)
   const typedBack = revertedState(typedTwin, proposal.id, '2026-10-07')
-  assert.deepEqual([of(typedBack.templates, 'LOWER', 'leg-curl').target.weight, of(typedBack.templates, 'LEGS', 'leg-curl').target.weight], [40, 42.5])
+  assert.deepEqual([of(typedBack.templates, 'LEGS_5', 'leg-curl').target.weight, of(typedBack.templates, 'MIXED_5', 'leg-curl').target.weight], [40, 42.5])
   // A twin whose rep range was edited since is another prescription: it keeps its load.
   const otherRange = appliedState(legs(t1, { minReps: 6, maxReps: 10 }), [proposal.id], '2026-10-07T10:00:00.000Z', '2026-10-07')
-  assert.deepEqual([of(otherRange.templates, 'LOWER', 'leg-curl').target.weight, of(otherRange.templates, 'LEGS', 'leg-curl').target.weight], [42.5, 40])
+  assert.deepEqual([of(otherRange.templates, 'LEGS_5', 'leg-curl').target.weight, of(otherRange.templates, 'MIXED_5', 'leg-curl').target.weight], [42.5, 40])
 
   // A session logged before changes were kept: its load change is worked out again, so that correcting or deleting it undoes it.
   const { changes: _kept, ...bare } = a1
   const before: AppState = { ...s1, workouts: [bare] }
   assert.deepEqual(changesOf(before, bare).map((c) => [c.exerciseId, c.from, c.to, c.also]), [['leg-press', 100, 105, undefined]])
-  assert.equal(of(withoutWorkout(before, 'a1', '2026-10-07').templates, 'LOWER', 'leg-press').target.weight, 100)
+  assert.equal(of(withoutWorkout(before, 'a1', '2026-10-07').templates, 'LEGS_5', 'leg-press').target.weight, 100)
   const beforeOpen = reopenedState(before, 'a1')!
   const beforeFixed = finishedState({ ...beforeOpen, activeWorkout: { ...beforeOpen.activeWorkout!, exercises: beforeOpen.activeWorkout!.exercises.map((e) => (e.exerciseId === 'leg-press' ? { ...e, sets: [set(100, 12), set(100, 12), set(100, 10)] } : e)) } }, '2026-10-08T09:00:00.000Z', '2026-10-08')!.state
-  assert.deepEqual([of(beforeFixed.templates, 'LOWER', 'leg-press').target.weight, beforeFixed.workouts[0].changes], [100, []])
+  assert.deepEqual([of(beforeFixed.templates, 'LEGS_5', 'leg-press').target.weight, beforeFixed.workouts[0].changes], [100, []])
 
   // Finished untouched, a correction moves no other sheet: the same change keeps the twins it had the first time.
-  const curls = (st: AppState) => [of(st.templates, 'LOWER', 'leg-curl').target.weight, of(st.templates, 'LEGS', 'leg-curl').target.weight]
+  const curls = (st: AppState) => [of(st.templates, 'LEGS_5', 'leg-curl').target.weight, of(st.templates, 'MIXED_5', 'leg-curl').target.weight]
   const untouched = (st: AppState, id: string) => finishedState(reopenedState(st, id)!, '2026-10-08T09:00:00.000Z', '2026-10-08')!.state
-  const h1 = finish(start, 'h1', '2026-10-06', 'LOWER', [['leg-curl', [15, 15, 15]]])
-  assert.deepEqual([curls(h1), h1.workouts[0].changes![0].also], [[42.5, 42.5], ['LEGS']])
+  const h1 = finish(start, 'h1', '2026-10-06', 'LEGS_5', [['leg-curl', [15, 15, 15]]])
+  assert.deepEqual([curls(h1), h1.workouts[0].changes![0].also], [[42.5, 42.5], ['MIXED_5']])
   const h1again = untouched(h1, 'h1')
   assert.deepEqual([h1again.workouts, h1again.templates, h1again.appliedPlanUpdates], [h1.workouts, h1.templates, h1.appliedPlanUpdates], 'both sheets come back to where they were, and the history of the plan is not rewritten')
   // A session logged before the two sheets moved together: only its own sheet had been raised.
@@ -1068,13 +1071,13 @@ test('after the fact: changes can be undone later, the last session corrected, a
   const loggedAgain = untouched(logged, 'h1')
   assert.deepEqual([curls(loggedAgain), loggedAgain.workouts[0].changes?.map((c) => [c.from, c.to, c.also])], [[42.5, 40], [[40, 42.5, undefined]]])
   // A twin that came into step since the session (typed by hand) is not one that change moved.
-  const apart = finish(legs(start, { weight: 45 }), 'h2', '2026-10-06', 'LOWER', [['leg-curl', [15, 15, 15]]])
+  const apart = finish(legs(start, { weight: 45 }), 'h2', '2026-10-06', 'LEGS_5', [['leg-curl', [15, 15, 15]]])
   assert.deepEqual([curls(apart), apart.workouts[0].changes![0].also], [[42.5, 45], undefined])
   assert.deepEqual(curls(untouched(legs(apart, { weight: 40 }), 'h2')), [42.5, 40])
   // A correction that asks for another change is a new verdict: the sheets in step today follow it.
   const lowered = reopenedState(legs(apart, { weight: 40 }), 'h2')!
   const otherVerdict = finishedState({ ...lowered, activeWorkout: { ...lowered.activeWorkout!, exercises: [{ ...lowered.activeWorkout!.exercises[0], sets: [set(40, 7), set(40, 7), set(40, 6)] }] } }, '2026-10-08T09:00:00.000Z', '2026-10-08')!.state
-  assert.deepEqual([otherVerdict.workouts[0].changes?.map((c) => [c.kind, c.from, c.also]), curls(otherVerdict)[0] === curls(otherVerdict)[1]], [[['down', 40, ['LEGS']]], true])
+  assert.deepEqual([otherVerdict.workouts[0].changes?.map((c) => [c.kind, c.from, c.also]), curls(otherVerdict)[0] === curls(otherVerdict)[1]], [[['down', 40, ['MIXED_5']]], true])
   assert.deepEqual(otherVerdict.appliedPlanUpdates.map((u) => [u.updateId, u.appliedAt]), [['auto-h2', '2026-10-08T09:00:00.000Z']], 'the plan changed: the session’s line in its history is the new one')
   // A twin the change had moved, put back by hand to the load it came from: the correction puts back what was in place, not that twin.
   const byHandBack = untouched(legs(h1, { weight: 40 }), 'h1')
@@ -1139,39 +1142,40 @@ test('bodyweight work: added load is proposed at the top of the range and tracke
   assert.equal(compareExercise(dips([set(2.5, 11), set(2.5, 10)], 2.5), dips([set(null, 12), set(null, 12)]), [], false).detail, 'Lest différent de la dernière fois.')
   // The decision is written in the template; back to none is stored as no load.
   const s = defaultState()
-  const change = { id: 'c', type: 'UPPER' as const, exerciseId: 'dips', name: 'Dips', gymId: 'main', date: '2026-10-06', kind: 'up' as const, from: null, to: 2.5, text: '' }
+  const change = { id: 'c', type: 'CHEST_5' as const, exerciseId: 'dips', name: 'Dips', gymId: 'main', date: '2026-10-06', kind: 'up' as const, from: null, to: 2.5, text: '' }
   const loaded = applyChange(s.templates, change)
-  assert.equal(loaded.UPPER.exercises.find((e) => e.exerciseId === 'dips')!.target.weight, 2.5)
-  assert.equal(prescribe(loaded.UPPER.exercises.find((e) => e.exerciseId === 'dips')!, '2026-10-13', null).weight, 2.5)
-  assert.equal(applyChange(loaded, { ...change, kind: 'down', from: 2.5, to: 0 }).UPPER.exercises.find((e) => e.exerciseId === 'dips')!.target.weight, null)
+  assert.equal(loaded.CHEST_5.exercises.find((e) => e.exerciseId === 'dips')!.target.weight, 2.5)
+  assert.equal(prescribe(loaded.CHEST_5.exercises.find((e) => e.exerciseId === 'dips')!, '2026-10-13', null).weight, 2.5)
+  assert.equal(applyChange(loaded, { ...change, kind: 'down', from: 2.5, to: 0 }).CHEST_5.exercises.find((e) => e.exerciseId === 'dips')!.target.weight, null)
 })
 
 test('the priority set of a building block waits for rising performance', () => {
   configurePlan(DEFAULT_GOAL)
   const s = defaultState()
-  const lat = s.templates.UPPER.exercises.find((e) => e.exerciseId === 'lateral-raise')!
+  const lat = s.templates.SHOULDERS_5.exercises.find((e) => e.exerciseId === 'lateral-raise')!
   const session = (id: string, date: string, status: 'progress' | 'stable' | 'down' | 'load-change', n: number, headline = ''): Workout => ({
     ...workout(id, date, undefined, [{ ...exo([set(6, 15)], { exerciseId: 'lateral-raise', unit: 'kg/main' }), comparison: { status, headline, chargeValidated: false, isRecord: false } as WorkoutExercise['comparison'] }], n),
-    type: 'UPPER',
+    type: 'SHOULDERS_5',
   })
+  // Four sets of lateral raises in the program, five with the priority set.
   // Block 2 runs from 9 Nov; its third week starts on the 23rd.
   const w3 = '2026-11-24'
   const at = (workouts: Workout[], date = w3, today = date) => prescribe(lat, date, null, undefined, workouts, today)
-  assert.equal(prescribe(lat, w3, null).sets, 4, 'without the history (plan projections): the set is there')
+  assert.equal(prescribe(lat, w3, null).sets, 5, 'without the history (plan projections): the set is there')
   const held = at([])
-  assert.equal(held.sets, 3)
+  assert.equal(held.sets, 4)
   assert.ok(held.notes.some((n) => n.startsWith('Série prioritaire en attente')))
-  assert.equal(at([session('r1', '2026-11-10', 'progress', 1), session('r2', '2026-11-17', 'stable', 2)]).sets, 4)
-  assert.equal(at([session('r1', '2026-11-10', 'load-change', 1, 'CHARGE SUPÉRIEURE')]).sets, 4, 'a heavier load is progress')
-  assert.equal(at([session('r1', '2026-11-10', 'load-change', 1, 'RÉPARTITION DES CHARGES MODIFIÉE')]).sets, 3)
-  assert.equal(at([session('r1', '2026-11-10', 'down', 1), session('r2', '2026-11-17', 'progress', 2)]).sets, 3, 'as many drops as progress')
-  assert.equal(at([session('r0', '2026-10-20', 'progress', 1)]).sets, 3, 'progress in the previous block does not count')
+  assert.equal(at([session('r1', '2026-11-10', 'progress', 1), session('r2', '2026-11-17', 'stable', 2)]).sets, 5)
+  assert.equal(at([session('r1', '2026-11-10', 'load-change', 1, 'CHARGE SUPÉRIEURE')]).sets, 5, 'a heavier load is progress')
+  assert.equal(at([session('r1', '2026-11-10', 'load-change', 1, 'RÉPARTITION DES CHARGES MODIFIÉE')]).sets, 4)
+  assert.equal(at([session('r1', '2026-11-10', 'down', 1), session('r2', '2026-11-17', 'progress', 2)]).sets, 4, 'as many drops as progress')
+  assert.equal(at([session('r0', '2026-10-20', 'progress', 1)]).sets, 4, 'progress in the previous block does not count')
   // Decided on weeks 1 and 2: what happens from week 3 on does not take the set away.
-  assert.equal(at([session('r1', '2026-11-10', 'progress', 1), session('r3', '2026-11-24', 'down', 3)], '2026-12-01').sets, 4)
+  assert.equal(at([session('r1', '2026-11-10', 'progress', 1), session('r3', '2026-11-24', 'down', 3)], '2026-12-01').sets, 5)
   // Looking ahead from before week 3 (calendar, plan): nothing can be said yet, the planned set shows.
-  assert.equal(at([], w3, '2026-11-12').sets, 4)
+  assert.equal(at([], w3, '2026-11-12').sets, 5)
   // In the cut, the set is the volume kept from the previous block: no condition.
-  assert.equal(at([], '2027-01-05').sets, 4)
+  assert.equal(at([], '2027-01-05').sets, 5)
 })
 
 test('session notes: pain that comes back, and a plateau outside the cut', () => {
@@ -1231,29 +1235,29 @@ test('machines are compared within one gym, free weights across gyms', () => {
 
 test('a load learnt in a second gym does not touch the first one', () => {
   const s = defaultState()
-  const templates = { ...s.templates, LOWER: { ...s.templates.LOWER, exercises: s.templates.LOWER.exercises.map((e) => (e.exerciseId === 'leg-press' ? { ...e, target: { ...e.target, weight: 130 } } : e)) } }
+  const templates = { ...s.templates, LEGS_5: { ...s.templates.LEGS_5, exercises: s.templates.LEGS_5.exercises.map((e) => (e.exerciseId === 'leg-press' ? { ...e, target: { ...e.target, weight: 130 } } : e)) } }
   const trial = exo([set(90, 10), set(90, 10), set(90, 9)], { target: { weight: null, sets: 3, minReps: 8, maxReps: 12, restSeconds: 150 } })
   const r = finalizeWorkout([], workout('t', '2026-10-15', 'basic', [trial], 1), templates)
   const c = r.changes.find((x) => x.exerciseId === 'leg-press')!
   assert.deepEqual([c.kind, c.gymId, c.to], ['baseline', 'basic', 90])
   const after = applyChange(templates, c)
-  const lp = after.LOWER.exercises.find((e) => e.exerciseId === 'leg-press')!
+  const lp = after.LEGS_5.exercises.find((e) => e.exerciseId === 'leg-press')!
   assert.equal(loadAt(lp, 'basic'), 90)
   assert.equal(loadAt(lp, 'main'), 130)
   const reverted = applyChange(after, c, true)
-  assert.equal(loadAt(reverted.LOWER.exercises.find((e) => e.exerciseId === 'leg-press')!, 'basic'), null)
+  assert.equal(loadAt(reverted.LEGS_5.exercises.find((e) => e.exerciseId === 'leg-press')!, 'basic'), null)
 })
 
 // ───────────────────────── Sessions to the goal & nutrition ─────────────────────────
 
 test('session plan: done + planned sessions, grouped by period', () => {
-  const s: AppState = { ...defaultState(), nextWorkoutType: 'UPPER' }
+  const s: AppState = { ...defaultState(), nextWorkoutType: 'CHEST_5' }
   const plan = sessionPlan(s, '2026-09-26')
   assert.equal(plan.done, 0)
   assert.equal(plan.total, plan.planned)
   assert.equal(plan.segments.reduce((a, x) => a + x.done + x.planned, 0), plan.total)
   assert.ok(plan.total > 180 && plan.total < 205, String(plan.total))
-  const four: AppState = { ...s, schedule: { 0: null, 1: 'UPPER', 2: 'LOWER', 3: null, 4: 'PUSH', 5: 'PULL', 6: null } }
+  const four: AppState = { ...s, schedule: { 0: null, 1: 'CHEST_5', 2: 'BACK_5', 3: null, 4: 'SHOULDERS_5', 5: 'LEGS_5', 6: null } }
   assert.ok(sessionPlan(four, '2026-09-26').total < plan.total, 'fewer training days, fewer sessions')
 })
 
@@ -1506,15 +1510,15 @@ test('visual goal: waist-based body fat, target weight, cut length', async () =>
   assertTiled(buildPeriods('2027-10-31', p.cutWeeks), '2027-10-31')
   // Zones: one exercise per zone and per session.
   const t = tagPriorities(s.templates, ['epaules', 'bras'])
-  const upper = t.UPPER.exercises.filter((e) => e.focus).map((e) => e.exerciseId)
-  assert.deepEqual(upper, ['lateral-raise', 'triceps-overhead-rope'])
+  const shoulders = t.SHOULDERS_5.exercises.filter((e) => e.focus).map((e) => e.exerciseId)
+  assert.deepEqual(shoulders, ['lateral-raise', 'triceps-rope'])
   assert.ok(!Object.values(t).some((x) => x.exercises.some((e) => e.volumeTag === 'priority')), 'zones replace the V-shape tags')
   const back = tagPriorities(t, [])
-  assert.deepEqual(back.UPPER.exercises.filter((e) => e.volumeTag === 'priority').map((e) => e.exerciseId), ['lateral-raise'], 'report tags restored')
+  assert.deepEqual(back.SHOULDERS_5.exercises.filter((e) => e.volumeTag === 'priority').map((e) => e.exerciseId), ['lateral-raise'], 'program tags restored')
   assert.ok(!Object.values(back).some((x) => x.exercises.some((e) => e.focus)), 'no zone left')
-  assert.ok(back.LOWER.exercises.some((e) => e.volumeTag === 'calves'), 'calves rule untouched')
+  assert.ok(back.LEGS_5.exercises.some((e) => e.volumeTag === 'calves'), 'calves rule untouched')
   // Calves as a zone: the extra set comes on top of the calves rule.
-  const calfPress = tagPriorities(s.templates, ['mollets']).LOWER.exercises.find((e) => e.exerciseId === 'calf-press')!
+  const calfPress = tagPriorities(s.templates, ['mollets']).LEGS_5.exercises.find((e) => e.exerciseId === 'standing-calf-raise')!
   assert.equal(calfPress.volumeTag, 'calves')
   assert.equal(calfPress.focus, true)
   configurePlan(DEFAULT_GOAL)
@@ -1611,7 +1615,7 @@ test('onboarding: a new user starts this week, with the goal and the sessions ch
   const lean = onboardingPreview({ ...answers, waist: 74, look: 'athletique' }, '2026-10-07')
   assert.equal(lean.plan?.cutWeeks, 0)
   assert.equal(lean.shape.cutWeeks, 0)
-  assert.ok(sessionItems('UPPER').length === 8)
+  assert.equal(sessionItems('CHEST_5').length, 6)
 })
 
 test('priority zones: asked at the onboarding, and the goal screen says what they change and from when', async () => {
@@ -1625,12 +1629,12 @@ test('priority zones: asked at the onboarding, and the goal screen says what the
   const plain = stateFromOnboarding(answers, '2026-10-07')
   assert.deepEqual(plain.visualGoal?.zones, [])
   assert.ok(!Object.values(plain.templates).some((t) => t.exercises.some((e) => e.focus)))
-  assert.ok(plain.templates.UPPER.exercises.some((e) => e.volumeTag === 'priority'))
+  assert.ok(plain.templates.CHEST_5.exercises.some((e) => e.volumeTag === 'priority'))
   // Zones chosen: stored, tagged in the sessions, and they replace the report's tags.
   const s = stateFromOnboarding({ ...answers, zones: ['bras', 'jambes'] }, '2026-10-07')
   assert.deepEqual(s.visualGoal?.zones, ['bras', 'jambes'])
   assert.deepEqual(s.templates, tagPriorities(plain.templates, ['bras', 'jambes']))
-  assert.ok(s.templates.UPPER.exercises.some((e) => e.focus) && s.templates.LEGS.exercises.some((e) => e.focus))
+  assert.ok(s.templates.CHEST_5.exercises.some((e) => e.focus) && s.templates.MIXED_5.exercises.some((e) => e.focus))
   assert.ok(!Object.values(s.templates).some((t) => t.exercises.some((e) => e.volumeTag === 'priority')))
   // Anything else than three known zones, each once, is dropped.
   const odd = stateFromOnboarding({ ...answers, zones: ['bras', 'bras', 'cou', 'dos', 'abdos', 'mollets'] as never }, '2026-10-07')
@@ -1642,13 +1646,14 @@ test('priority zones: asked at the onboarding, and the goal screen says what the
 
   // What the zones change: exactly the exercises the sessions tag, one per zone and per session.
   const sets = prioritySets(s.templates, ['bras', 'jambes'])
-  const tagged = Object.values(s.templates).flatMap((t) => t.exercises.filter((e) => e.focus).map((e) => `${t.type}:${e.name}`)).sort()
+  // In the sessions of the lifter's program (the other programs' sheets are tagged too, for a change of days, but not listed).
+  const tagged = program.activeSheets().flatMap((type) => s.templates[type].exercises.filter((e) => e.focus).map((e) => `${type}:${e.name}`)).sort()
   assert.deepEqual(sets.map((x) => `${x.type}:${x.name}`).sort(), tagged)
   assert.ok(sets.every((x) => x.zone === 'bras' || x.zone === 'jambes'))
   assert.ok(new Set(sets.map((x) => `${x.type}:${x.zone}`)).size === sets.length, 'one exercise per zone and per session')
   // Without zones: the report's priority exercises.
   const report = prioritySets(plain.templates, [])
-  assert.deepEqual(report.map((x) => `${x.type}:${x.name}`).sort(), Object.values(plain.templates).flatMap((t) => t.exercises.filter((e) => e.volumeTag === 'priority').map((e) => `${t.type}:${e.name}`)).sort())
+  assert.deepEqual(report.map((x) => `${x.type}:${x.name}`).sort(), program.activeSheets().flatMap((type) => plain.templates[type].exercises.filter((e) => e.volumeTag === 'priority').map((e) => `${type}:${e.name}`)).sort())
   assert.ok(report.length > 0 && report.every((x) => x.zone === null))
 
   // From when: block 1 adds nothing, block 2 from week 3 if performance rises, the cut from week 1.
@@ -1663,7 +1668,7 @@ test('priority zones: asked at the onboarding, and the goal screen says what the
   const inCut = prioritySetsStart(addDays(cut.start, 3))!
   assert.deepEqual([inCut.date, inCut.week, inCut.ifRising, inCut.running, inCut.sure], [cut.start, 1, false, true, null])
   // The date is the week the prescription really adds the set.
-  const lateral = plain.templates.UPPER.exercises.find((e) => e.volumeTag === 'priority')!
+  const lateral = plain.templates.CHEST_5.exercises.find((e) => e.volumeTag === 'priority')!
   assert.equal(prescribe(lateral, addDays(early.date, -1), null).sets, lateral.target.sets)
   assert.equal(prescribe(lateral, early.date, null).sets, lateral.target.sets + 1)
   assert.equal(prioritySetsStart('2027-06-20'), null, 'the stabilization adds none')
@@ -1675,7 +1680,7 @@ test('session length: the clock keeps its leading zero, and the estimate follows
   assert.equal(fmtClock(95), '01:35')
   assert.equal(fmtClock(5649), '01:34:09')
   // A finished session of `sets` sets that took `minutes`.
-  const done = (i: number, type: 'UPPER' | 'PUSH', sets: number, minutes: number): Workout => {
+  const done = (i: number, type: 'CHEST_5' | 'SHOULDERS_5', sets: number, minutes: number): Workout => {
     const startedAt = new Date(Date.UTC(2026, 9, 1 + i, 17, 0)).toISOString()
     return {
       id: `w${i}`, sessionNumber: i + 1, type, date: startedAt.slice(0, 10), startedAt, completedAt: new Date(Date.parse(startedAt) + minutes * 60_000).toISOString(), notes: '',
@@ -1683,43 +1688,43 @@ test('session length: the clock keeps its leading zero, and the estimate follows
         sets: Array.from({ length: sets }, () => ({ weight: 20, reps: 10, cleanReps: 10, flags: [], note: '', completed: true })) }],
     } as unknown as Workout
   }
-  const upper = [0, 1, 2, 3].map((i) => done(i, 'UPPER', 20, 92))
+  const upper = [0, 1, 2, 3].map((i) => done(i, 'CHEST_5', 20, 92))
   assert.equal(sessionDurationMin(upper[0]), 92, 'the real length is kept with the session')
-  // Four sessions: not enough, the report's length stands.
-  assert.equal(sessionPace(upper, 'UPPER'), null)
-  assert.equal(program.sessionMinutes('UPPER', 20, sessionPace(upper, 'UPPER')), 65)
+  // Four sessions: not enough, the estimate stands (12 + 20 × 2.5 = 62, shown as 60).
+  assert.equal(sessionPace(upper, 'CHEST_5'), null)
+  assert.equal(program.sessionMinutes('CHEST_5', 20, sessionPace(upper, 'CHEST_5')), 60)
   // Five: (92 − 12) / 20 = 4 min a set → 12 + 20 × 4 = 92, shown as 90; a deload of 10 sets, 50.
-  const five = [...upper, done(4, 'UPPER', 20, 92)]
-  assert.equal(sessionPace(five, 'UPPER'), 4)
-  assert.equal(program.sessionMinutes('UPPER', 20, 4), 90)
-  assert.equal(program.sessionMinutes('UPPER', 10, 4), 50)
+  const five = [...upper, done(4, 'CHEST_5', 20, 92)]
+  assert.equal(sessionPace(five, 'CHEST_5'), 4)
+  assert.equal(program.sessionMinutes('CHEST_5', 20, 4), 90)
+  assert.equal(program.sessionMinutes('CHEST_5', 10, 4), 50)
   // Another type has no session of its own yet: the overall pace speaks for it.
-  assert.equal(sessionPace(five, 'PUSH'), 4)
+  assert.equal(sessionPace(five, 'SHOULDERS_5'), 4)
   // Three sessions of the type: its own pace, (63 − 12) / 17 = 3.
-  const push = [...five, done(5, 'PUSH', 17, 63), done(6, 'PUSH', 17, 63), done(7, 'PUSH', 17, 63)]
-  assert.equal(sessionPace(push, 'PUSH'), 3)
-  assert.equal(program.sessionMinutes('PUSH', 17, 3), 65)
-  assert.equal(sessionPace(push, 'UPPER'), 4)
+  const push = [...five, done(5, 'SHOULDERS_5', 17, 63), done(6, 'SHOULDERS_5', 17, 63), done(7, 'SHOULDERS_5', 17, 63)]
+  assert.equal(sessionPace(push, 'SHOULDERS_5'), 3)
+  assert.equal(program.sessionMinutes('SHOULDERS_5', 17, 3), 65)
+  assert.equal(sessionPace(push, 'CHEST_5'), 4)
   // A session left open for hours, or one of a few minutes, says nothing of the pace.
-  const noisy = [...five, done(8, 'UPPER', 20, 300), done(9, 'UPPER', 3, 10)]
-  assert.equal(sessionPace(noisy, 'UPPER'), 4)
+  const noisy = [...five, done(8, 'CHEST_5', 20, 300), done(9, 'CHEST_5', 3, 10)]
+  assert.equal(sessionPace(noisy, 'CHEST_5'), 4)
 })
 
 test('home training: each gym exercise becomes the best version the equipment allows', async () => {
-  const { sessionItems, doableAt, buildResearchTemplates } = program
-  const ids = (setup: { place: 'home'; equipment: ('dumbbells' | 'bench' | 'pullupBar' | 'bands')[] }, t: 'UPPER' | 'LOWER' | 'PULL') => sessionItems(t, setup).map((i) => i.id)
-  assert.deepEqual(ids({ place: 'home', equipment: ['dumbbells', 'bench'] }, 'UPPER'), [
-    'db-bench-press', 'one-arm-db-row', 'incline-db-press', 'inverted-row', 'lateral-raise', 'db-overhead-extension', 'db-curl', 'close-grip-push-up',
+  const { sessionItems, doableAt, buildProgramTemplates } = program
+  const ids = (setup: { place: 'home'; equipment: ('dumbbells' | 'bench' | 'pullupBar' | 'bands')[] }, t: 'CHEST_5' | 'BACK_5' | 'LEGS_5') => sessionItems(t, setup).map((i) => i.id)
+  assert.deepEqual(ids({ place: 'home', equipment: ['dumbbells', 'bench'] }, 'CHEST_5'), [
+    'db-bench-press', 'incline-db-press', 'db-fly', 'close-grip-push-up', 'db-skull-crusher', 'reverse-crunch',
   ])
-  const bare = ids({ place: 'home', equipment: [] }, 'UPPER')
-  assert.deepEqual(bare, ['push-up', 'inverted-row', 'feet-elevated-push-up', 'doorframe-row', 'close-grip-push-up'])
-  assert.ok(ids({ place: 'home', equipment: ['pullupBar'] }, 'PULL').includes('pull-up'))
-  assert.ok(ids({ place: 'home', equipment: [] }, 'LOWER').includes('bulgarian-split-squat'))
+  const bare = ids({ place: 'home', equipment: [] }, 'CHEST_5')
+  assert.deepEqual(bare, ['push-up', 'feet-elevated-push-up', 'close-grip-push-up', 'reverse-crunch'])
+  assert.ok(ids({ place: 'home', equipment: ['pullupBar'] }, 'BACK_5').includes('pull-up'))
+  assert.ok(ids({ place: 'home', equipment: [] }, 'LEGS_5').includes('bulgarian-split-squat'))
   // Every home choice is doable with the equipment, and no id repeats within a session.
   for (const equipment of [[], ['dumbbells'], ['bands'], ['dumbbells', 'bench', 'pullupBar', 'bands']] as const) {
     const setup = { place: 'home' as const, equipment: [...equipment] }
-    const tpl = buildResearchTemplates(undefined, [], setup)
-    for (const t of Object.values(tpl)) {
+    const tpl = buildProgramTemplates(undefined, [], setup)
+    for (const t of program.SHEET_TYPES.map((type) => tpl[type])) {
       const list = t.exercises.map((e) => e.exerciseId)
       assert.equal(new Set(list).size, list.length, `${t.type} ${equipment.join('+')}: no duplicates`)
       for (const id of list) assert.ok(doableAt(id, setup), `${id} with ${equipment.join('+') || 'bodyweight'}`)
@@ -1727,7 +1732,7 @@ test('home training: each gym exercise becomes the best version the equipment al
     }
   }
   // Bodyweight versions use their own rep ranges.
-  const push = buildResearchTemplates(undefined, [], { place: 'home', equipment: [] }).UPPER.exercises.find((e) => e.exerciseId === 'push-up')!
+  const push = buildProgramTemplates(undefined, [], { place: 'home', equipment: [] }).CHEST_5.exercises.find((e) => e.exerciseId === 'push-up')!
   assert.deepEqual([push.target.minReps, push.target.maxReps], [8, 25])
   assert.equal(push.unit, 'PDC')
 })
@@ -1746,14 +1751,15 @@ test('English: labels, dates, plurals and stored names follow the language', asy
     assert.equal(plural(0, 'week', 'weeks'), '0 weeks')
     assert.equal(fmtLoad(null, 'PDC'), 'BW')
     assert.equal(LOOKS.find((l) => l.id === 'taille')?.label, 'Ripped')
-    assert.equal(program.TYPE_META.UPPER.fr, 'Upper body')
+    assert.equal(program.TYPE_META.CHEST_5.label, 'Chest & triceps')
+    assert.equal(program.TYPE_META.CHEST_5.fr, 'Workout 1 of 5')
     configurePlan('2027-06-30')
     assert.ok(!/Bloc |Sèche|Semaine allégée/.test(PERIODS().map((p) => p.label).join(' ')), 'periods rebuilt in English')
     const en = localizeState(defaultState())
-    assert.equal(en.templates.UPPER.exercises.find((e) => e.exerciseId === 'lat-pulldown')?.name, 'Lat pulldown')
+    assert.equal(en.templates.BACK_5.exercises.find((e) => e.exerciseId === 'lat-pulldown')?.name, 'Lat pulldown')
     assert.equal(en.gyms[0].name, 'My gym')
     // A change kept with a session logged in French: its exercise is named in English, and its figures speak for its sentence.
-    const change = { id: 'c', type: 'LOWER' as const, exerciseId: 'leg-press', name: 'Presse à cuisses', gymId: 'main', date: '2026-10-06', kind: 'up' as const, from: 100, to: 105, text: '3 × 12 atteint : 105 kg la prochaine fois', lang: 'fr' as const }
+    const change = { id: 'c', type: 'BACK_5' as const, exerciseId: 'leg-press', name: 'Presse à cuisses', gymId: 'main', date: '2026-10-06', kind: 'up' as const, from: 100, to: 105, text: '3 × 12 atteint : 105 kg la prochaine fois', lang: 'fr' as const }
     const reentry = { ...reentryForGap(10)!, label: 'Reprise après 10 j', advice: 'conseil' }
     const logged = localizeState({ ...defaultState(), workouts: [{ ...workout('w', '2026-10-06', undefined, [], 1), changes: [change], reentry }] }).workouts[0]
     assert.deepEqual([logged.changes?.[0].name, logged.changes?.[0].text, changeLabel(logged.changes![0])], ['Leg press', change.text, '100\u202fkg → 105\u202fkg next time'])
@@ -1775,7 +1781,7 @@ test('English: labels, dates, plurals and stored names follow the language', asy
     configurePlan(DEFAULT_GOAL)
   }
   assert.equal(fmtDate('2026-10-01'), '1er oct.')
-  assert.equal(localizeState(defaultState()).templates.UPPER.exercises.find((e) => e.exerciseId === 'lat-pulldown')?.name, 'Tirage vertical')
+  assert.equal(localizeState(defaultState()).templates.BACK_5.exercises.find((e) => e.exerciseId === 'lat-pulldown')?.name, 'Tirage vertical')
 })
 
 // ───────────────────────── Maintenance mode ─────────────────────────

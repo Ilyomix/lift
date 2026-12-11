@@ -5,7 +5,7 @@ import { addDays, capitalize, dayLetter, dayName, fmtDate, shiftMonths, todayISO
 import { fmtNum, parseNumber, plural } from '../lib/format'
 import { L, lang, setLang, type Lang } from '../lib/i18n'
 import { onboardingPreview, onboardingSession, type OnboardingAnswers } from '../lib/onboarding'
-import { defaultGoalFor, isValidGoal, MIN_PLAN_WEEKS, PLAN_DAYS, planSets, programStartFor, ROTATION, sharePhrase, TYPE_META, weekShape } from '../lib/program'
+import { activeSheets, defaultGoalFor, isValidGoal, MIN_PLAN_WEEKS, planSets, programDaysFor, programStartFor, rotationFor, sharePhrase, TYPE_META, weekShape } from '../lib/program'
 import { useStore } from '../lib/store'
 import { navigate } from '../lib/router'
 import { useUnsavedChanges } from '../lib/unsavedChanges'
@@ -287,8 +287,9 @@ function DaysStep({ days, onChange }: { days: number[]; onChange: (d: number[]) 
     if (nextDays.length >= 1) onChange(nextDays)
   }
   const n = days.length
-  const perMuscle = (n * 2) / 5
-  // Fewer than five days: sessions take more sets to keep the weekly volume.
+  const program = programDaysFor(n)
+  const labels = rotationFor(n).map((t) => TYPE_META[t].label).join(', ')
+  // Fewer days than the program: sessions take more sets to keep the weekly volume.
   const week = weekShape(planSets(), n, true)
   const pct = Math.round(week.share * 100)
   return (
@@ -318,15 +319,12 @@ function DaysStep({ days, onChange }: { days: number[]; onChange: (d: number[]) 
       {n < 2 && <p role="status" className="mt-2 text-[13px] text-text-2">{L('Choisis au moins 2 jours pour continuer.', 'Choose at least 2 days to continue.')}</p>}
       {n >= 2 && <Disclosure icon={<SportArt kind="calendar" size="title" />} title={L('Comment les séances s’adaptent', 'How workouts adapt')} className="mt-5" contentClassName="text-[13px] leading-[1.5] text-text-2">
         <p className="mt-2">
-              {L(`Chaque muscle travaille environ ${fmtNum(perMuscle, 1)} fois par semaine. `, `Each muscle works about ${fmtNum(perMuscle, 1)} times a week. `)}
-              {L('Le programme tourne sur 5 séances (Upper, Lower, Push, Pull, Legs). ', 'The program rotates 5 workouts (Upper, Lower, Push, Pull, Legs). ')}
-              {n === PLAN_DAYS
-                ? L('Avec 5 jours, chaque muscle travaille 2 fois par semaine. ', 'With 5 days, each muscle works twice a week. ')
-                : n > PLAN_DAYS
+              {L(`Les séances viennent du programme prise de masse de Spartan Workout, pour 3, 4 ou 5 jours. Ici, le programme ${program} jours : ${labels}. `, `Workouts come from Spartan Workout’s mass-gain program, for 3, 4 or 5 days. Here, the ${program}-day program: ${labels}. `)}
+              {n === program
+                ? L(`Avec ${n} jours, chaque jour a sa séance. `, `With ${n} days, each day has its own workout. `)
+                : n > program
                   ? L(`Avec ${n} jours, la rotation tourne plus vite : environ ${pct} % du volume prévu, surveille ta récupération. `, `With ${n} days, the rotation turns faster: about ${pct}% of the planned volume, keep an eye on recovery. `)
-                  : n >= 3
-                    ? L(`Avec ${n} jours, chaque séance prend plus de séries (environ ${week.minutes[0]} à ${week.minutes[1]} min) et la semaine garde ${sharePhrase(week.share)}. Les réglages permettent de revenir à des séances d’une heure, avec moins de volume. `, `With ${n} days, each workout takes more sets (about ${week.minutes[0]} to ${week.minutes[1]} min) and the week keeps ${sharePhrase(week.share)}. Settings let you go back to one-hour workouts, with less volume. `)
-                    : L(`Avec ${n} jours, chaque séance prend plus de séries (environ ${week.minutes[0]} à ${week.minutes[1]} min), sans dépasser ce qui est utile en une séance : la semaine tient ${sharePhrase(week.share)}. À partir de 3 jours, elle le tient presque en entier. `, `With ${n} days, each workout takes more sets (about ${week.minutes[0]} to ${week.minutes[1]} min), without going past what one workout can use: the week holds ${sharePhrase(week.share)}. From 3 days, it holds almost all of it. `)}
+                  : L(`Avec ${n} jours, chaque séance prend plus de séries (environ ${week.minutes[0]} à ${week.minutes[1]} min), sans dépasser ce qui est utile en une séance : la semaine tient ${sharePhrase(week.share)}. Les réglages permettent de revenir à des séances d’une heure, avec moins de volume. `, `With ${n} days, each workout takes more sets (about ${week.minutes[0]} to ${week.minutes[1]} min), without going past what one workout can use: the week holds ${sharePhrase(week.share)}. Settings let you go back to one-hour workouts, with less volume. `)}
               {L('Une séance manquée décale la rotation, elle n’est jamais sautée.', 'A missed workout shifts the rotation, it is never skipped.')}
         </p>
       </Disclosure>}
@@ -587,10 +585,10 @@ export function ImportResultSheet() {
       {lastImport.changes.length > 0 ? (
         <>
           <p className="text-[15px] leading-[1.5] text-text-2">
-            {L('Ton historique est intact et tes charges sont reprises. Les séances suivent maintenant le programme fondé sur la recherche.', 'Your history is intact and your loads carry over. Workouts now follow the research-based program.')}
+            {L('Ton historique est intact et tes charges sont reprises. Les séances suivent maintenant le programme Spartan Workout.', 'Your history is intact and your loads carry over. Workouts now follow the Spartan Workout program.')}
           </p>
           <Card className="mt-4 divide-y divide-line">
-            {ROTATION.map((t) => {
+            {activeSheets().map((t) => {
               const a = added.filter((c) => c.type === t)
               const r = removed.filter((c) => c.type === t)
               if (!a.length && !r.length) return null

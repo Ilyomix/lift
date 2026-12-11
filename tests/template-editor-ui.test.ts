@@ -59,7 +59,7 @@ const submit = (sheet: Element) => {
 }
 
 function openEditor(index: number) {
-  const route = mount(() => TemplateEditor({ type: 'UPPER' }))
+  const route = mount(() => TemplateEditor({ type: 'CHEST_5' }))
   find(route(), e => e.type === SortableExerciseList)!.props.onEdit(index)
   const sheet = editSheet(route())!
   assert.ok(sheet, 'selecting an exercise opens its editor')
@@ -80,10 +80,10 @@ afterEach(async () => {
 })
 
 test('template exercise editor rejects invalid load/rest drafts and persists valid load, rest and bodyweight added load', () => {
-  const weightedIndex = state().templates.UPPER.exercises.findIndex(ex => ex.unit !== 'PDC')
-  const bodyweightIndex = state().templates.UPPER.exercises.findIndex(takesLest)
+  const weightedIndex = state().templates.CHEST_5.exercises.findIndex(ex => ex.unit !== 'PDC')
+  const bodyweightIndex = state().templates.CHEST_5.exercises.findIndex(takesLest)
   assert.ok(weightedIndex >= 0 && bodyweightIndex >= 0, 'fixture has weighted and loadable bodyweight exercises')
-  const before = state(), original = before.templates.UPPER.exercises[weightedIndex]
+  const before = state(), original = before.templates.CHEST_5.exercises[weightedIndex]
   const { route, render } = openEditor(weightedIndex)
 
   for (const invalid of ['-1', 'bad']) {
@@ -106,7 +106,7 @@ test('template exercise editor rejects invalid load/rest drafts and persists val
   assert.equal(save(render()).props.disabled, false)
   submit(render())
   assert.equal(editSheet(route()), undefined, 'successful save closes the selected exercise')
-  assert.deepEqual(state().templates.UPPER.exercises[weightedIndex].target, {
+  assert.deepEqual(state().templates.CHEST_5.exercises[weightedIndex].target, {
     ...original.target, weight: 22.5, restSeconds: 135,
   })
   assert.equal(state().workouts, before.workouts, 'editing targets does not rewrite history')
@@ -117,7 +117,7 @@ test('template exercise editor rejects invalid load/rest drafts and persists val
   assert.equal(field(reopened, 'Charge').props.value, '22,5')
   assert.equal(field(reopened, 'Repos').props.value, '135')
 
-  const bodyweightBefore = state(), bodyweightOriginal = bodyweightBefore.templates.UPPER.exercises[bodyweightIndex]
+  const bodyweightBefore = state(), bodyweightOriginal = bodyweightBefore.templates.CHEST_5.exercises[bodyweightIndex]
   const bodyweight = openEditor(bodyweightIndex)
   assert.equal(field(bodyweight.render(), 'Charge'), undefined, 'bodyweight exposes added load rather than total bodyweight')
   assert.equal(field(bodyweight.render(), 'Lest').props.unit, 'kg')
@@ -129,9 +129,9 @@ test('template exercise editor rejects invalid load/rest drafts and persists val
   assert.equal(save(bodyweight.render()).props.disabled, false)
   submit(bodyweight.render())
   assert.equal(editSheet(bodyweight.route()), undefined)
-  const saved = state().templates.UPPER.exercises[bodyweightIndex]
+  const saved = state().templates.CHEST_5.exercises[bodyweightIndex]
   assert.equal(saved.unit, 'PDC')
   assert.deepEqual(saved.target, { ...bodyweightOriginal.target, weight: 7.5 })
   const bodyweightRestored = parseBackup(JSON.stringify(makeBackup(state(), []))).state
-  assert.equal(bodyweightRestored.templates.UPPER.exercises[bodyweightIndex].target.weight, 7.5)
+  assert.equal(bodyweightRestored.templates.CHEST_5.exercises[bodyweightIndex].target.weight, 7.5)
 })

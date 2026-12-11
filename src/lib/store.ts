@@ -3,14 +3,14 @@ import { currentExerciseIndex, deferredFocus, hasPendingSets, nextPendingExercis
 import { workoutsBefore } from './comparability'
 import { create } from 'zustand'
 import { clear, createStore, del, entries, get as idbGet, promisifyRequest, set as idbSet } from 'idb-keyval'
-import { defaultState, makeBackup, normalizeState, normalizeWeekSchedules, upgradeToResearchProgram, type ParsedBackup, type ProgramChange } from './backup'
+import { defaultState, makeBackup, normalizeState, normalizeWeekSchedules, upgradeToCurrentProgram, type ParsedBackup, type ProgramChange } from './backup'
 import { applyPlanUpdate, type PlanUpdate } from './coach'
 import { addDays, diffDays, fmtDate, isoFromTimestamp, mondayOf, todayISO, weekday } from './date'
 import { roundTo, uid } from './format'
 import { gymOf, HOME_GYM, isGymBound, loadAt, loadElsewhere, newGymId } from './gyms'
 import { infoFor, LIBRARY } from './library'
 import {
-  buildResearchTemplates, configurePlan, contextAt, defaultExerciseOrder, DEFAULT_GOAL, gapSinceLastSession, scheduleFromDays, isValidGoal, loadStep, nextTargetText, prescribeSession,
+  buildProgramTemplates, configurePlan, contextAt, defaultExerciseOrder, DEFAULT_GOAL, gapSinceLastSession, rotationFor, scheduleFromDays, isValidGoal, loadStep, nextTargetText, prescribeSession,
   isPausedDay, maintenanceHorizon, REPORT_START, reentryForGap, scheduledGap, takesLest, trainingDays,
 } from './program'
 import { cancelRestPush, scheduleRestPush } from './push'
@@ -442,7 +442,7 @@ export const useStore = create<Store>((set, get) => ({
       const archive = { ...(s.archive ?? {}), templatesBySetup: { ...(s.archive?.templatesBySetup ?? {}), [place]: s.templates } }
       // Back to the gym: its sessions as they were. At home: rebuilt for the equipment, loads carried over.
       const saved = setup.place === 'gym' ? archive.templatesBySetup.gym : undefined
-      const base = saved ?? buildResearchTemplates({ ...(archive.templatesBySetup.home ?? {}), ...s.templates }, s.workouts, setup)
+      const base = saved ?? buildProgramTemplates({ ...(archive.templatesBySetup.home ?? {}), ...s.templates }, s.workouts, setup)
       const templates = tagPriorities(base, goalApplied(s.visualGoal) ? s.visualGoal.zones : [])
       return localizeState({ ...s, archive, templates, settings: { ...s.settings, setup } })
     })
@@ -464,7 +464,7 @@ export const useStore = create<Store>((set, get) => ({
       const previousLang = lang()
       try {
         setLang(resolveLang(state.prefs.lang))
-        if (upgrade && parsed.legacy) ({ state, changes } = upgradeToResearchProgram(state))
+        if (upgrade && parsed.legacy) ({ state, changes } = upgradeToCurrentProgram(state))
         syncPlan(state)
         state = localizeState(upgradeTrainingDiagnostics(state))
       } finally {
@@ -1150,7 +1150,10 @@ export const useStore = create<Store>((set, get) => ({
       const days = [0, 1, 2, 3, 4, 5, 6].filter((d) => !!s.schedule[d])
       const next = days.includes(dow) ? days.filter((d) => d !== dow) : [...days, dow]
       if (next.length < 2) return s
-      return { ...s, schedule: scheduleFromDays(next), goals: { ...s.goals, sessionsPerWeek: next.length } }
+      // Another number of days can run another program: its rotation then starts at its first session.
+      const rotation = rotationFor(next.length)
+      const nextWorkoutType = rotation.includes(s.nextWorkoutType) ? s.nextWorkoutType : rotation[0]
+      return { ...s, schedule: scheduleFromDays(next), nextWorkoutType, goals: { ...s.goals, sessionsPerWeek: next.length } }
     }),
 
   addGym: (name) => {

@@ -13,7 +13,7 @@ import { fmtNum, parseNumber, plural } from '../lib/format'
 import { HOME_GYM } from '../lib/gyms'
 import { L } from '../lib/i18n'
 import { isNative } from '../lib/native/bridge'
-import { GOAL_DATE, MAINTENANCE, PLAN_DAYS, sharePhrase, templateSets, trainingDays, weekShape } from '../lib/program'
+import { GOAL_DATE, MAINTENANCE, programDaysFor, rotationFor, sharePhrase, templateSets, trainingDays, TYPE_META, weekShape } from '../lib/program'
 import { disablePush, enablePush, preparePush, pushReady, pushSupported, testPush } from '../lib/push'
 import { navigate } from '../lib/router'
 import { isIOS, isStandalone } from '../lib/share'
@@ -116,7 +116,9 @@ function ScheduleSettings() {
   const { setPrefs, toggleTrainingDay } = useStore.getState()
   const days = trainingDays(state)
   const perWeek = days.length
-  // With fewer than five days, sessions take more sets to keep the weekly volume (unless turned off).
+  // Spartan Workout's program for 3, 4 or 5 days; with fewer days, sessions take more sets to keep the weekly volume (unless turned off).
+  const program = programDaysFor(perWeek)
+  const labels = rotationFor(perWeek).map((t) => TYPE_META[t].label).join(' · ')
   const keepVolume = state.prefs.keepWeeklyVolume !== false
   const week = weekShape(templateSets(state.templates), perWeek, keepVolume)
   const span = (a: number, b: number) => (a === b ? String(a) : L(`${a} à ${b}`, `${a} to ${b}`))
@@ -146,19 +148,17 @@ function ScheduleSettings() {
               })}
             </div>
             <p className="mt-3 text-[13px] leading-[1.45] text-text-2">
-              {plural(perWeek, L('séance', 'workout'), L('séances', 'workouts'))} {L('par semaine.', 'per week.')} {perWeek === PLAN_DAYS
-                ? L('Le rythme du programme : chaque muscle 2 fois par semaine.', 'The program’s pace: each muscle twice a week.')
-                : perWeek > PLAN_DAYS
-                  ? L(`Environ ${weekPct} % du volume prévu : surveille la récupération (sommeil, performances).`, `About ${weekPct}% of the planned volume: keep an eye on recovery (sleep, performance).`)
+              {plural(perWeek, L('séance', 'workout'), L('séances', 'workouts'))} {L('par semaine.', 'per week.')} {L(`Programme Spartan Workout ${program} jours : ${labels}. `, `Spartan Workout ${program}-day program: ${labels}. `)}{perWeek === program
+                ? L(`Une séance par jour d’entraînement (${weekSets} séries, environ ${weekMinutes} min).`, `One workout per training day (${weekSets} sets, about ${weekMinutes} min).`)
+                : perWeek > program
+                  ? L(`La rotation revient plus vite : environ ${weekPct} % du volume prévu, surveille la récupération (sommeil, performances).`, `The rotation comes round faster: about ${weekPct}% of the planned volume, keep an eye on recovery (sleep, performance).`)
                   : week.factor === 1
-                    ? L(`Séances du programme (${weekSets} séries, environ ${weekMinutes} min) : environ ${weekPct} % du volume hebdomadaire prévu.`, `The program’s workouts (${weekSets} sets, about ${weekMinutes} min): about ${weekPct}% of the planned weekly volume.`)
-                    : perWeek >= 3
-                      ? L(`Les séances prennent plus de séries (${weekSets}, environ ${weekMinutes} min) : la semaine garde ${sharePhrase(week.share)}, en moyenne sur la rotation.`, `Workouts take more sets (${weekSets}, about ${weekMinutes} min): the week keeps ${sharePhrase(week.share)}, on average over the rotation.`)
-                      : L(`Les séances prennent plus de séries (${weekSets}, environ ${weekMinutes} min), sans dépasser ce qui est utile en une séance : la semaine tient ${sharePhrase(week.share)}. À partir de 3 jours, elle le tient presque en entier.`, `Workouts take more sets (${weekSets}, about ${weekMinutes} min), without going past what one workout can use: the week holds ${sharePhrase(week.share)}. From 3 days, it holds almost all of it.`)}
+                    ? L(`La rotation s’étale sur plus d’une semaine (${weekSets} séries, environ ${weekMinutes} min) : environ ${weekPct} % du volume hebdomadaire prévu.`, `The rotation spreads over more than a week (${weekSets} sets, about ${weekMinutes} min): about ${weekPct}% of the planned weekly volume.`)
+                    : L(`Les séances prennent plus de séries (${weekSets}, environ ${weekMinutes} min), sans dépasser ce qui est utile en une séance : la semaine tient ${sharePhrase(week.share)}. À partir de 3 jours, chaque jour a sa séance du programme.`, `Workouts take more sets (${weekSets}, about ${weekMinutes} min), without going past what one workout can use: the week holds ${sharePhrase(week.share)}. From 3 days, each day has its own program workout.`)}
               {week.factor > 1 && week.minutes[1] >= 85 && L(' Pour raccourcir : enchaîne deux exercices opposés (superset). Croissance comparable, effort ressenti plus élevé.', ' To save time: alternate two opposing exercises (superset). Similar growth, higher perceived effort.')}
             </p>
           </div>
-          {perWeek < PLAN_DAYS && (
+          {perWeek < program && (
             <Toggle
               label={L('Séances allongées', 'Longer workouts')}
               hint={L('Plus de séries par séance : ce sont les séries par muscle et par semaine qui font progresser, pas le nombre de séances. Désactivé : séances d’une heure, volume réduit.', 'More sets per workout: progress comes from the sets per muscle per week, not from the number of workouts. Off: one-hour workouts, reduced volume.')}

@@ -3,7 +3,7 @@ import { ChevronDown, Dumbbell, Replace } from 'lucide-react'
 import { alternativeEquipment, alternativesFor } from '../lib/exerciseAlternatives'
 import { sessionExercises } from '../lib/exerciseReplacement'
 import { L } from '../lib/i18n'
-import { TYPE_META, ROTATION } from '../lib/program'
+import { activeSheets, TYPE_META } from '../lib/program'
 import { useStore } from '../lib/store'
 import type { WorkoutType } from '../lib/types'
 import { ExerciseDemo } from './ExerciseDemo'
@@ -38,7 +38,7 @@ export function ExerciseAlternatives({ exerciseId, replacement, onReplaced, befo
   // lifter pick one occurrence instead of silently changing every template.
   const targets: ExerciseReplacementTarget[] = replacement ? [replacement] : [
     ...(state.activeWorkout?.exercises.flatMap((exercise, index) => exercise.exerciseId === exerciseId ? [{ kind: 'active' as const, index }] : []) ?? []),
-    ...ROTATION.flatMap(type => state.templates[type].exercises.flatMap((exercise, index) => exercise.exerciseId === exerciseId ? [{ kind: 'template' as const, type, index }] : [])),
+    ...activeSheets().flatMap(type => state.templates[type].exercises.flatMap((exercise, index) => exercise.exerciseId === exerciseId ? [{ kind: 'template' as const, type, index }] : [])),
   ]
   const target = targets.find(item => targetKey(item) === selected) ?? targets[0]
   const active = target?.kind === 'active' ? state.activeWorkout?.exercises[target.index] : undefined
