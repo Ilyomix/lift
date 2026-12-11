@@ -153,7 +153,9 @@ function buildArmExercise(id: string, { body, equipment: e }: ExerciseContext): 
       const targets = elbows.map((elbow, i): Point => {
         const wristX = skull ? sides[i] * (bar ? .20 : .235) : overhead ? sides[i] * (singleDumbbell ? .045 : .18) : curl ? sides[i] * (dumbbellCurl ? .37 : preacher ? .30 : id === 'band-curl' ? .32 : id === 'ez-curl' ? .245 : id === 'barbell-curl' ? .26 : .22) : sides[i] * (.18 + .13 * t)
         const length = Math.sqrt(Math.max(0.01, body.measures.arms[i][1] ** 2 - (wristX - elbow[0]) ** 2))
-        const angle = curl ? (preacher ? .78 + 1.78 * t : barCurl ? .34 + 1.84 * t : .13 + 2.05 * t) : overhead ? overheadAngle : skull ? -1.42 + 1.42 * t : 1.48 - 1.12 * t
+        // Lying, the forearms stop at the rig's slight lockout bend. Driven
+        // straight, the hands outran the arm and the forearms rolled at the top.
+        const angle = curl ? (preacher ? .78 + 1.78 * t : barCurl ? .34 + 1.84 * t : .13 + 2.05 * t) : overhead ? overheadAngle : skull ? -1.42 + 1.30 * t : 1.48 - 1.12 * t
         return [wristX, elbow[1] + (curl || !overhead && !skull ? -1 : 1) * length * Math.cos(angle), elbow[2] + length * Math.sin(angle)]
       })
       // Two open palms support the upper head. A slight tilt near extension

@@ -504,10 +504,15 @@ function buildLowerExercise(id: string, { body, equipment: eq }: ExerciseContext
     return motion(t => {
       let hips: Point, lean: number, feet: Point[], hands: Point[], knees: Point[]
       if (sliding) {
-        hips = [0, 0.34 + 0.045 * t, -0.01 + 0.08 * t]
-        lean = Math.atan2(-0.48, 0.16 - hips[1])
+        // The shoulder blades stay put on the mat while the hips rise: the
+        // torso turns about them, and the neck bends to keep the head down,
+        // as in the glute bridge.
+        const height = 0.34 + 0.06 * t
+        lean = -Math.acos((0.175 - height) / 0.47)
+        hips = [0, height, -0.45 - 0.47 * Math.sin(lean)]
         feet = pair(side => [side * 0.17, 0.11, 0.73 - 0.44 * t])
-        hands = [[-0.34, 0.11, -0.26], [0.34, 0.11, -0.26]]
+        // Arms lie long beside the body, palms flat on the mat.
+        hands = pair(side => [side * 0.27, 0.062, 0.05])
         knees = pair(side => [side * 0.17, 0.63, 0.39])
       } else {
         lean = -1.03 - 0.54 * t
@@ -531,9 +536,9 @@ function buildLowerExercise(id: string, { body, equipment: eq }: ExerciseContext
       const supportTilt = .5
       if (dumbbell) hands = pair(side => [side * .105, loadCenter[1] + (.078 + .025) * Math.cos(supportTilt), loadCenter[2] - (.078 + .025) * Math.sin(supportTilt)])
       const result = pose(hips, lean, knees, feet, hands,
-        id === 'single-leg-hip-thrust' ? pair(side => [side * 0.45, 0.58, -0.85]) : [[-0.52, 0.23, -0.32], [0.52, 0.23, -0.32]], { footRotations: straightFeet, grip: !!barbell, openHands: !!dumbbell, gripTargets: !!barbell || !!dumbbell,
+        id === 'single-leg-hip-thrust' ? pair(side => [side * 0.45, 0.58, -0.85]) : sliding ? pair(side => [side * 0.6, 0.2, -0.2]) : [[-0.52, 0.23, -0.32], [0.52, 0.23, -0.32]], { neckFlexion: sliding ? 0.2 * t : undefined, footRotations: straightFeet, grip: !!barbell, openHands: !!dumbbell, gripTargets: !!barbell || !!dumbbell,
           gripAxes: [[1, 0, 0], [-1, 0, 0]], gripDirections: dumbbell ? pair(() => [0, Math.sin(supportTilt), Math.cos(supportTilt)]) : undefined,
-          flatHands: sliding || id === 'single-leg-hip-thrust', flatDirections: id === 'single-leg-hip-thrust' ? pair(side => [side * 0.8, 0, -0.6]) : undefined })
+          flatHands: sliding || id === 'single-leg-hip-thrust', flatDirections: id === 'single-leg-hip-thrust' ? pair(side => [side * 0.8, 0, -0.6]) : sliding ? pair(side => [side * 0.12, 0, 1]) : undefined })
       if (barbell) barbell.position.copy(average(result.hands))
       if (dumbbell) dumbbell.position.set(...p(loadCenter))
       sliders.forEach((slider, i) => slider.position.set(...p([feet[i][0], 0.055, feet[i][2]])))
@@ -686,7 +691,9 @@ function buildLowerExercise(id: string, { body, equipment: eq }: ExerciseContext
       const wheelZ = shoulder[2] + Math.sqrt(Math.max(0, wheel.reach ** 2 - drop ** 2))
       tyre.position.set(...p([0, wheel.axle, wheelZ]))
       axle.position.copy(tyre.position)
-      pose(hips, lean, pair(side => [side * halfHip, knee + 0.3, 0.2]), pair(side => [side * halfHip, 0.10, -lower]),
+      // The knee poles sit under the kneecaps: above them, the hips' path
+      // crossed the pole and flipped the knees mid-rep.
+      pose(hips, lean, pair(side => [side * halfHip, knee - 0.5, 0]), pair(side => [side * halfHip, 0.10, -lower]),
         pair(side => [side * 0.105, wheel.axle, wheelZ]), pair(side => torso(hips, lean, [side * 0.55, 0.30, 0.20])),
         { pelvisTilt: lean - 0.10, trunkFlexion: 0.10 - 0.10 * t, neckFlexion: 0.15, footRotations: [[2.75, 0, 0], [2.75, 0, 0]], grip: true, gripTargets: true, gripAxes: [[1, 0, 0], [-1, 0, 0]] })
     }, [2.9, 1.6, 3.2], [0, 0.40, 0.55], 1.7)
