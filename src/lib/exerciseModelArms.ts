@@ -7,6 +7,7 @@ export const ARM_EXERCISES = new Set([
   'triceps-overhead-rope', 'triceps-rope', 'ez-curl', 'preacher-curl',
   'seated-db-curl', 'incline-db-curl', 'db-overhead-extension', 'band-overhead-extension',
   'band-pushdown', 'db-skull-crusher', 'db-curl', 'band-curl', 'barbell-curl', 'hammer-curl',
+  'skull-crusher', 'concentration-curl',
 ])
 const sides = [-1, 1]
 const footRotation: Point[] = [[0, 0, 0], [0, 0, 0]]
@@ -21,6 +22,7 @@ export function createArmExercise(id: string, context: ExerciseContext): Exercis
 
 function buildArmExercise(id: string, { body, equipment: e }: ExerciseContext): ExerciseMotion | null {
   if (!ARM_EXERCISES.has(id)) return null
+  if (id === 'concentration-curl') return concentrationCurl({ body, equipment: e })
   const curl = ['ez-curl', 'barbell-curl', 'preacher-curl', 'seated-db-curl', 'incline-db-curl', 'db-curl', 'hammer-curl', 'band-curl'].includes(id)
   // The straight bar follows the EZ bar's arc; the hammer curl the dumbbell curl's.
   const barCurl = id === 'ez-curl' || id === 'barbell-curl'
@@ -29,7 +31,8 @@ function buildArmExercise(id: string, { body, equipment: e }: ExerciseContext): 
   const incline = id === 'incline-db-curl'
   const preacher = id === 'preacher-curl'
   const dumbbellCurl = ['seated-db-curl', 'incline-db-curl', 'db-curl', 'hammer-curl'].includes(id)
-  const skull = id === 'db-skull-crusher'
+  // The EZ-bar skull crusher shares the dumbbell version's elbow arc; the bar joins the hands.
+  const skull = id === 'db-skull-crusher' || id === 'skull-crusher'
   const overhead = id.includes('overhead')
   const cableOverhead = id === 'triceps-overhead-rope'
   const band = id.startsWith('band-')
@@ -87,14 +90,14 @@ function buildArmExercise(id: string, { body, equipment: e }: ExerciseContext): 
   const dumbbells = ['seated-db-curl', 'incline-db-curl', 'db-curl', 'hammer-curl', 'db-skull-crusher'].includes(id)
     ? [e.dumbbell(), e.dumbbell()] : []
   const singleDumbbell = id === 'db-overhead-extension' ? e.dumbbell() : undefined
-  const bar = barCurl || preacher ? new Group() : undefined
+  const bar = barCurl || preacher || id === 'skull-crusher' ? new Group() : undefined
   if (bar) {
     e.root.add(bar)
     if (id === 'ez-curl') {
       const profile: Point[] = [[-.57, 0, 0], [-.39, 0, 0], [-.27, .035, .035], [-.14, 0, 0], [.14, 0, 0], [.27, .035, .035], [.39, 0, 0], [.57, 0, 0]]
       for (let i = 1; i < profile.length; i++) bar.add(e.bar(profile[i - 1], profile[i], 0.014))
       for (const side of sides) bar.add(e.plate([side * 0.48, 0, 0], 0.11, 0.05))
-    } else if (id === 'barbell-curl') {
+    } else if (id === 'barbell-curl' || id === 'skull-crusher') {
       bar.add(e.bar([-.62, 0, 0], [.62, 0, 0], 0.014))
       for (const side of sides) bar.add(e.plate([side * 0.50, 0, 0], 0.11, 0.05))
     } else bar.add(e.bar([-.40, 0, 0], [.40, 0, 0], 0.017, e.grip))
@@ -148,7 +151,7 @@ function buildArmExercise(id: string, { body, equipment: e }: ExerciseContext): 
     update(t) {
       const overheadAngle = overheadUpperAngle - 2.15 + 1.95 * t
       const targets = elbows.map((elbow, i): Point => {
-        const wristX = skull ? sides[i] * .235 : overhead ? sides[i] * (singleDumbbell ? .045 : .18) : curl ? sides[i] * (dumbbellCurl ? .37 : preacher ? .30 : id === 'band-curl' ? .32 : id === 'ez-curl' ? .245 : id === 'barbell-curl' ? .26 : .22) : sides[i] * (.18 + .13 * t)
+        const wristX = skull ? sides[i] * (bar ? .20 : .235) : overhead ? sides[i] * (singleDumbbell ? .045 : .18) : curl ? sides[i] * (dumbbellCurl ? .37 : preacher ? .30 : id === 'band-curl' ? .32 : id === 'ez-curl' ? .245 : id === 'barbell-curl' ? .26 : .22) : sides[i] * (.18 + .13 * t)
         const length = Math.sqrt(Math.max(0.01, body.measures.arms[i][1] ** 2 - (wristX - elbow[0]) ** 2))
         const angle = curl ? (preacher ? .78 + 1.78 * t : barCurl ? .34 + 1.84 * t : .13 + 2.05 * t) : overhead ? overheadAngle : skull ? -1.42 + 1.42 * t : 1.48 - 1.12 * t
         return [wristX, elbow[1] + (curl || !overhead && !skull ? -1 : 1) * length * Math.cos(angle), elbow[2] + length * Math.sin(angle)]
@@ -216,6 +219,38 @@ function buildArmExercise(id: string, { body, equipment: e }: ExerciseContext): 
           placeBetween(strand, base, result.hands[i])
         })
       }
+    },
+  }
+}
+
+/** Seated at the end of a bench, legs apart, trunk forward: the working elbow (+X) rests
+ * against the inside of the thigh and stays there while the forearm curls the dumbbell
+ * toward the shoulder. The other hand rests on its knee. */
+function concentrationCurl({ body, equipment: e }: ExerciseContext): ExerciseMotion {
+  e.bench([0, .515, -.42], 0, 1.0)
+  const dumbbell = e.dumbbell()
+  const hips: Point = [0, .695, 0], lean = .78
+  const shoulder = new Vector3(.19224, hips[1] + .47496 * Math.cos(lean) - .01389 * Math.sin(lean), hips[2] + .47496 * Math.sin(lean) + .01389 * Math.cos(lean))
+  const [upperArm, forearm] = body.measures.arms[1]
+  const down = new Vector3(-.10, -1, .16).normalize()
+  const elbow = shoulder.clone().addScaledVector(down, upperArm)
+  // The forearm turns in the plane of the upper arm and the direction ahead of it.
+  const ahead = new Vector3(-.30, 0, 1).addScaledVector(down, -new Vector3(-.30, 0, 1).dot(down)).normalize()
+  const hinge = down.clone().cross(ahead).normalize()
+  const knees = pair(side => [side * .36, .62, .40])
+  const feet = pair(side => [side * .36, .078, .48])
+  const restingHand: Point = [-.27, .64, .33]
+  return {
+    camera: [2.65, 1.55, 3.8], target: [0, .72, .2], height: 1.9,
+    update(t) {
+      const angle = .16 + 2.12 * t
+      const wrist = elbow.clone().addScaledVector(down, forearm * Math.cos(angle)).addScaledVector(ahead, forearm * Math.sin(angle))
+      const result = body.pose(hips, lean, knees, feet, [restingHand, wrist.toArray() as Point], [[-.65, .95, .05], elbow.toArray() as Point], {
+        footRotations: footRotation, grip: true, flatHandSides: [true, false],
+        flatDirections: [[-.25, -.35, 1], [0, 0, 1]], gripAxes: [[1, 0, 0], hinge.toArray() as Point],
+      })
+      dumbbell.position.copy(result.hands[1])
+      dumbbell.quaternion.setFromUnitVectors(new Vector3(1, 0, 0), hinge)
     },
   }
 }

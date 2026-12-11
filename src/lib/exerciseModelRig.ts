@@ -397,7 +397,7 @@ export class Athlete {
   }
 
   pose(hips: Point, lean: number, knees: Point[], feet: Point[], hands: Point[], poles: Point[], options: {
-    pelvisTilt?: number; trunkFlexion?: number; neckFlexion?: number; footRotations?: Point[]; handRotations?: Point[]; grip?: boolean; openHands?: boolean; gripAxes?: Point[]; gripDirections?: Point[]; flatHands?: boolean; flatHandSides?: boolean[]; flatDirections?: Point[]; gripTargets?: boolean; flatToes?: boolean[]
+    pelvisTilt?: number; trunkFlexion?: number; trunkSideBend?: number; trunkTwist?: number; shoulderElevation?: number[]; neckFlexion?: number; footRotations?: Point[]; handRotations?: Point[]; grip?: boolean; openHands?: boolean; gripAxes?: Point[]; gripDirections?: Point[]; flatHands?: boolean; flatHandSides?: boolean[]; flatDirections?: Point[]; gripTargets?: boolean; flatToes?: boolean[]
   } = {}): PoseResult {
     if (options.gripTargets) {
       if (options.grip && !options.gripDirections && !options.openHands && !options.flatHands &&
@@ -462,6 +462,27 @@ export class Athlete {
     this.worldRotation(this.pelvis, new Quaternion().setFromAxisAngle(X, options.pelvisTilt ?? lean).multiply(pelvisRest.world))
     const bend = (lean - (options.pelvisTilt ?? lean) + (options.trunkFlexion ?? 0)) / this.spine.length
     for (const spine of this.spine) this.worldRotation(spine, new Quaternion().setFromAxisAngle(X, bend).multiply(spine.getWorldQuaternion(new Quaternion())))
+    // Side bend and rotation follow each vertebra's own frame, so they compose with any lean:
+    // side bend turns about the trunk's forward axis (positive lowers the -X shoulder),
+    // rotation about its long axis (positive turns the chest toward +X).
+    const sideBend = (options.trunkSideBend ?? 0) / this.spine.length, twist = (options.trunkTwist ?? 0) / this.spine.length
+    if (sideBend || twist) for (const spine of this.spine) {
+      const world = spine.getWorldQuaternion(new Quaternion())
+      const frame = world.clone().multiply(this.rest.find(rest => rest.bone === spine)!.world.clone().invert())
+      const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0).applyQuaternion(frame), twist)
+        .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1).applyQuaternion(frame), sideBend))
+      this.worldRotation(spine, rotation.multiply(world))
+    }
+    // Shrug: each clavicle lifts its shoulder about the upper trunk's forward axis.
+    if (options.shoulderElevation?.some(Boolean)) {
+      const top = this.spine[this.spine.length - 1]
+      const frame = top.getWorldQuaternion(new Quaternion()).multiply(this.rest.find(rest => rest.bone === top)!.world.clone().invert())
+      const forward = new Vector3(0, 0, 1).applyQuaternion(frame)
+      this.sides.forEach((side, i) => {
+        const lift = options.shoulderElevation?.[i] ?? 0
+        if (lift) this.worldRotation(side.clavicle, new Quaternion().setFromAxisAngle(forward, (i === 0 ? -1 : 1) * lift).multiply(side.clavicle.getWorldQuaternion(new Quaternion())))
+      })
+    }
     // Chin toward the chest (positive) with the head resting on a surface; the arms hang from the spine, not the neck.
     if (options.neckFlexion) this.worldRotation(this.neck, new Quaternion().setFromAxisAngle(X, options.neckFlexion).multiply(this.neck.getWorldQuaternion(new Quaternion())))
     const resolvedHands: Vector3[] = []

@@ -15,10 +15,11 @@ const fixedFeet: Record<string, number[]> = {
   'single-leg-rdl': [0], 'hip-thrust': [0, 1], 'smith-hip-thrust': [0, 1], 'glute-bridge': [0, 1], 'db-hip-thrust': [0, 1],
   'single-leg-hip-thrust': [0], 'back-extension-45': [0, 1], 'nordic-curl': [0, 1],
   'cable-crunch': [0, 1], crunch: [0, 1],
+  'ab-wheel': [0, 1], 'russian-twist': [0, 1], 'oblique-crunch': [0, 1], 'db-side-bend': [0, 1],
 }
 const fixedToes: Record<string, number[]> = {
   'sissy-squat': [0, 1], 'standing-calf-raise': [0, 1], 'seated-calf-raise': [0, 1],
-  'single-leg-calf-raise': [0], 'db-split-squat': [1],
+  'single-leg-calf-raise': [0], 'db-split-squat': [1], 'db-lunge': [1],
 }
 
 test('anatomy covers the library independently of volume credits and uses real surface regions', async () => {
@@ -44,11 +45,11 @@ test('anatomy covers the library independently of volume credits and uses real s
   assert.deepEqual(exerciseMuscles('unknown'), {})
 })
 
-test('all 35 lower/core motions retain supports, reachable limbs and floor clearance on the shipped human', async () => {
+test('all 40 lower/core motions retain supports, reachable limbs and floor clearance on the shipped human', async () => {
   const bytes = await readFile(new URL('../public/models/exercise/athlete.glb', import.meta.url))
   const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')
   const manifest = JSON.parse(await readFile(new URL('../public/models/exercise/athlete.rig.json', import.meta.url), 'utf8'))
-  assert.equal(LOWER_EXERCISES.size, 35)
+  assert.equal(LOWER_EXERCISES.size, 40)
   for (const id of LOWER_EXERCISES) {
     assert(id in LIBRARY, `unknown motion ${id}`)
     const body = Reflect.construct(Athlete, [{ gltf, manifest }, {}]) as Athlete

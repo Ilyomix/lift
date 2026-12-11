@@ -1,4 +1,4 @@
-import { Vector3 } from 'three'
+import { Quaternion, Vector3 } from 'three'
 import { placeBetween } from './exerciseModelEquipment'
 import type { Point } from './exerciseModelRig'
 import type { ExerciseContext, ExerciseMotion } from './exerciseModelTypes'
@@ -10,6 +10,7 @@ export const LOWER_EXERCISES = new Set([
   'sissy-squat', 'sliding-leg-curl', 'nordic-curl', 'db-romanian-deadlift', 'single-leg-rdl',
   'db-hip-thrust', 'single-leg-hip-thrust', 'single-leg-calf-raise',
   'roman-chair-abs', 'cable-crunch', 'hanging-leg-raise', 'reverse-crunch', 'crunch', 'barbell-row', 'db-split-squat', 'deadlift',
+  'db-lunge', 'ab-wheel', 'russian-twist', 'oblique-crunch', 'db-side-bend',
 ])
 const SIDES = [-1, 1] as const
 const PI = Math.PI
@@ -395,6 +396,34 @@ function buildLowerExercise(id: string, { body, equipment: eq }: ExerciseContext
     }, [2.8, 1.7, 3.7], [0, 0.78, -0.05], 2.1)
   }
 
+  if (id === 'db-lunge') {
+    const weights = SIDES.map(() => eq.dumbbell())
+    weights.forEach(weight => weight.scale.setScalar(scale))
+    // From feet together, the front foot steps a split-squat stride ahead and the body
+    // sinks into it; the return pushes back to standing. The rear toes never move.
+    const rearToe: Point = [0.12, 0.014, 0.147]
+    const stride = SPLIT.front - SPLIT.rear
+    return motion(t => {
+      const step = smooth(t / 0.5), sink = smooth((t - 0.3) / 0.7)
+      const front: Point = [-0.12, 0.078 + 0.07 * Math.sin(PI * step), 0.015 + (rearToe[2] + stride - 0.015) * step]
+      const hipsZ = (rearToe[2] + SPLIT.hipsZ - SPLIT.rear) * smooth(t / 0.8)
+      const lean = 0.06 * sink + 0.04 * step
+      const heel = 0.95 * smooth((t - 0.15) / 0.85)
+      const feet: Point[] = [front, ankleFromToe(rearToe, heel)]
+      // While the stride opens, the hips sit low enough for both legs to reach the floor.
+      const reach = upper + lower - 0.012
+      const highest = Math.min(...feet.map((foot, i) => foot[1] + 0.008 + Math.sqrt(Math.max(0, reach ** 2 - (SIDES[i] * 0.1115 - foot[0]) ** 2 - (hipsZ - 0.011 - foot[2]) ** 2))))
+      const hips: Point = [0, Math.min(standing - 0.02 * step - (standing - 0.02 - SPLIT.bottom) * sink, highest), hipsZ]
+      const hands = pair(side => [side * 0.32, hips[1] + 0.44 * Math.cos(lean) - 0.494, hips[2] + 0.46 * Math.sin(lean) + 0.055])
+      const result = pose(hips, lean, feet.map((foot, i) => sagittalKneePole(hips, foot, SIDES[i])), feet, hands, pair(side => [side * 0.50, hips[1] + 0.1, hips[2] - 0.1]),
+        { footRotations: [[-0.15 * Math.sin(PI * step), 0, 0], [heel, 0, 0]], flatToes: [false, true], grip: true, gripAxes: [[0, 0, 1], [0, 0, 1]] })
+      weights.forEach((weight, i) => {
+        weight.position.copy(result.hands[i])
+        weight.quaternion.setFromUnitVectors(new Vector3(1, 0, 0), gripAxis(i))
+      })
+    }, [3.2, 1.7, 3.3], [0, 0.78, 0.35], 2.1)
+  }
+
   if (id === 'barbell-row') {
     const barbell = eq.barbell()
     barbell.scale.setScalar(scale)
@@ -637,6 +666,94 @@ function buildLowerExercise(id: string, { body, equipment: eq }: ExerciseContext
         { pelvisTilt: reverse ? lean - 0.27 * t : lean, trunkFlexion: reverse ? 0.12 * t : 0.54 * t, footRotations: straightFeet, flatHands: reverse,
           openHands: !reverse, gripDirections: reverse ? undefined : pair(() => up), gripAxes: reverse ? undefined : pair(() => [0, up[2], -up[1]]) })
     }, [2.8, 2.2, 3.0], [0, 0.27, -0.06], 1.64)
+  }
+
+  if (id === 'ab-wheel') {
+    mat(0.45, 1.95)
+    // Wheel radius and axle height on the mat; grip-centre reach from the shoulder.
+    const wheel = { radius: 0.09, axle: 0.126, reach: 0.575 }
+    const tyre = eq.plate([0, 0, 0], wheel.radius * scale, 0.07 * scale)
+    const axle = bar([-0.17, 0, 0], [0.17, 0, 0], 0.012)
+    const knee = 0.085
+    return motion(t => {
+      // Kneeling, arms straight under the shoulders: the wheel rolls forward while
+      // the hips open, until the body is nearly straight from knees to hands.
+      const thigh = 0.30 + 0.85 * t
+      const lean = 1.28 + 0.10 * t
+      const hips: Point = [0, knee + upper * Math.cos(thigh), upper * Math.sin(thigh)]
+      const shoulder = torso(hips, lean, [0, 0.475, 0.014])
+      const drop = shoulder[1] - wheel.axle
+      const wheelZ = shoulder[2] + Math.sqrt(Math.max(0, wheel.reach ** 2 - drop ** 2))
+      tyre.position.set(...p([0, wheel.axle, wheelZ]))
+      axle.position.copy(tyre.position)
+      pose(hips, lean, pair(side => [side * halfHip, knee + 0.3, 0.2]), pair(side => [side * halfHip, 0.10, -lower]),
+        pair(side => [side * 0.105, wheel.axle, wheelZ]), pair(side => torso(hips, lean, [side * 0.55, 0.30, 0.20])),
+        { pelvisTilt: lean - 0.10, trunkFlexion: 0.10 - 0.10 * t, neckFlexion: 0.15, footRotations: [[2.75, 0, 0], [2.75, 0, 0]], grip: true, gripTargets: true, gripAxes: [[1, 0, 0], [-1, 0, 0]] })
+    }, [2.9, 1.6, 3.2], [0, 0.40, 0.55], 1.7)
+  }
+
+  if (id === 'russian-twist') {
+    mat(0.1, 1.4)
+    const weight = eq.dumbbell()
+    weight.scale.setScalar(scale)
+    const lean = -0.62, hips: Point = [0, 0.17, 0]
+    const turned = (point: Point, angle: number): Point => [point[0] * Math.cos(angle) + point[2] * Math.sin(angle), point[1], -point[0] * Math.sin(angle) + point[2] * Math.cos(angle)]
+    return motion(t => {
+      // Sitting back on the mat, heels down, both hands on one dumbbell: the
+      // shoulders turn from side to side while the hips stay still.
+      const twist = -0.55 + 1.10 * t
+      const hands = pair(side => torso(hips, lean, turned([side * 0.055, 0.24, 0.40], twist * 1.25)))
+      const axes = pair(side => rotate(turned([-side, 0, 0], twist * 1.25), lean))
+      const result = pose(hips, lean, pair(side => [side * 0.16, 0.75, 0.35]), pair(side => [side * 0.14, 0.078, 0.60]), hands,
+        pair(side => torso(hips, lean, turned([side * 0.50, 0.05, 0.20], twist))),
+        { pelvisTilt: -0.75, trunkFlexion: 0, trunkTwist: twist, footRotations: straightFeet, grip: true, gripTargets: true, gripAxes: axes })
+      weight.position.copy(average(result.hands))
+      weight.quaternion.setFromUnitVectors(new Vector3(1, 0, 0), new Vector3(...axes[1]).negate().normalize())
+    }, [2.6, 1.6, 3.4], [0, 0.42, 0.18], 1.55)
+  }
+
+  if (id === 'oblique-crunch') {
+    mat(0, 1.95)
+    const head = body.root.getObjectByName(body.manifest.bones.head)!
+    const bindHead = head.getWorldQuaternion(new Quaternion()).invert()
+    return motion(t => {
+      // The crunch with a rotation: the right shoulder rises across toward the left knee.
+      const hips: Point = [0, 0.15, 0], lean = -PI / 2
+      const knees = pair(side => [side * 0.16, 0.52, 0.30]), feet = pair(side => [side * 0.16, 0.078, 0.56])
+      const options = { trunkFlexion: 0.50 * t, trunkTwist: 0.48 * t, trunkSideBend: -0.10 * t, footRotations: straightFeet }
+      const poles: Point[] = [[-0.52, 0.14, -0.35], [0.52, 0.14, -0.35]]
+      pose(hips, lean, knees, feet, pair(side => [side * 0.10, 0.28, -0.59]), poles, options)
+      // Fingertips stay at the temples, following the head through the twist.
+      const frame = head.getWorldQuaternion(new Quaternion()).multiply(bindHead)
+      const at = head.getWorldPosition(new Vector3())
+      const hands = SIDES.map(side => at.clone().add(new Vector3(side * 0.10, -0.09, 0.087).applyQuaternion(frame)).divideScalar(scale).toArray() as Point)
+      const up = new Vector3(0, 1, 0).applyQuaternion(frame).toArray() as Point
+      const back = new Vector3(0, 0, -1).applyQuaternion(frame).toArray() as Point
+      pose(hips, lean, knees, feet, hands, poles, { ...options, openHands: true, gripDirections: pair(() => up), gripAxes: pair(() => back) })
+    }, [2.8, 2.2, 3.0], [0, 0.27, -0.06], 1.64)
+  }
+
+  if (id === 'db-side-bend') {
+    const weight = eq.dumbbell()
+    weight.scale.setScalar(scale)
+    const shoulder = body.root.getObjectByName(body.manifest.bones.right.upperArm)!
+    const [freeElbow, freeWrist] = [body.manifest.bones.left.forearm, body.manifest.bones.left.hand].map(name => body.root.getObjectByName(name)!)
+    const hips: Point = [0, standing, 0]
+    return motion(t => {
+      // Standing tall, the dumbbell hangs at the side; the trunk bends straight
+      // down toward it and comes back up past upright, the other hand on the hip.
+      const options = { trunkSideBend: -0.12 + 0.56 * t, footRotations: straightFeet, grip: true, gripAxes: [[0, 0, 1], [1, 0, 0]] as Point[],
+        flatHandSides: [false, true], flatDirections: [[0, 0, 1], [0, -1, 0]] as Point[] }
+      const poles: Point[] = [[-0.6, hips[1] + 0.2, -0.1], [0.7, hips[1] + 0.25, -0.25]]
+      const waist: Point = [0.205, hips[1] + 0.09, 0.03]
+      pose(hips, 0, pair(side => [side * 0.18, 0.5, 0.6]), groundFeet, [[-0.3, 1.05, 0.05], waist], poles, options)
+      // The resting hand continues its forearm, palm on the hip: no bent wrist.
+      options.flatDirections[1] = freeWrist.getWorldPosition(new Vector3()).sub(freeElbow.getWorldPosition(new Vector3())).normalize().toArray() as Point
+      const top = shoulder.getWorldPosition(new Vector3()).divideScalar(scale)
+      const result = pose(hips, 0, pair(side => [side * 0.18, 0.5, 0.6]), groundFeet, [[top.x - 0.11, top.y - 0.52, top.z + 0.02], waist], poles, options)
+      weight.position.copy(result.hands[0])
+      weight.quaternion.setFromUnitVectors(new Vector3(1, 0, 0), gripAxis(0))
+    }, [1.2, 1.6, 4.2], [0, 0.95, 0], 2.15)
   }
 
   if (id === 'cable-crunch') {

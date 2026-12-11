@@ -12,6 +12,7 @@ export const UPPER_EXERCISES = new Set([
   'doorframe-row', 'prone-y-raise', 'inverted-row', 'db-pullover', 'band-straight-arm-pulldown',
   'db-rear-delt-fly', 'band-pull-apart', 'db-shoulder-press', 'pike-push-up', 'band-lateral-raise',
   'bench-press', 'incline-bench-press', 'close-grip-bench-press', 'overhead-press',
+  'barbell-shrug', 'db-shrug', 'upright-row', 'arnold-press',
 ])
 
 const SIDES = [-1, 1]
@@ -39,7 +40,9 @@ const arcPole = (origin: Point, pole: Point, axis: Point, angle: number): Point 
 
 export function createUpperExercise(id: string, context: ExerciseContext): ExerciseMotion | null {
   const motion = buildUpperExercise(id, context)
-  if (motion) context.body.calibrateTwistFromPose(() => motion.update(0))
+  // The Arnold press turns the forearms half a turn: measure the twist from the
+  // neutral mid-turn so neither end reaches the opposite branch.
+  if (motion) context.body.calibrateTwistFromPose(() => motion.update(id === 'arnold-press' ? .3 : 0))
   return motion
 }
 
@@ -362,6 +365,57 @@ function buildUpperExercise(id: string, { body, equipment: eq }: ExerciseContext
         placeBetween(line, anchor, lateralGrip ? lateralGrip(result.hands[i], anchor, gripAxis(i)) : result.hands[i])
       })
     }, { camera: prone ? [2.2, 3.7, 1.6] : rear ? [2.7, 2.0, -3.4] : [2.3, 1.6, 4.1], target: [0, prone ? 0.20 : 0.98, prone ? 0.07 : 0], height: prone ? 1.9 : 2.1 })
+  }
+
+  if (id === 'barbell-shrug' || id === 'db-shrug') {
+    const barbell = id === 'barbell-shrug' ? eq.barbell() : null
+    const loads = barbell ? [] : SIDES.map(() => eq.dumbbell())
+    const upperArms = [body.manifest.bones.right.upperArm, body.manifest.bones.left.upperArm].map(name => body.root.getObjectByName(name)!)
+    return motion(t => {
+      // The arms hang from the shoulders, which rise toward the ears and lower
+      // again: the bar in front of the thighs, the dumbbells beside them.
+      const options = { footRotations, grip: true, gripAxes: barbell ? pronated : pair(() => [0, 0, 1]), shoulderElevation: [.36 * t, .36 * t] }
+      const poles = pair(s => [s * .60, 1.15, -.30])
+      body.pose([0, .983, 0], 0, knees, feet, pair(s => [s * .3, 1.0, .1]), poles, options)
+      const hang = (barbell ? [.07, -.94, .33] : [.21, -.98, .01]).map(v => v * .535)
+      const targets = upperArms.map((arm, i): Point => {
+        const at = arm.getWorldPosition(new Vector3())
+        return [at.x + SIDES[i] * hang[0], at.y + hang[1], at.z + hang[2]]
+      })
+      const result = body.pose([0, .983, 0], 0, knees, feet, targets, poles, options)
+      if (barbell) barbell.position.copy(result.hands[0]).add(result.hands[1]).multiplyScalar(.5)
+      attach(loads, result.hands)
+    }, { camera: [2.7, 2.0, -3.4], target: [0, 1.0, .04], height: 2.08 })
+  }
+
+  if (id === 'upright-row') {
+    const barbell = eq.barbell()
+    return motion(t => {
+      // A narrow overhand grip pulls the bar up along the body to the lower
+      // chest, elbows leading out and up above the hands.
+      const y = .84 + .50 * t
+      const result = body.pose([0, .983, 0], 0, knees, feet, pair(s => [s * .12, y, .15 + .03 * t]), pair(s => [s * .80, 1.70, -.10]),
+        { footRotations, grip: true, gripAxes: pronated, gripTargets: true, shoulderElevation: [.12 * t, .12 * t] })
+      barbell.position.copy(result.hands[0]).add(result.hands[1]).multiplyScalar(.5)
+    }, { target: [0, 1.05, .04], height: 2.2 })
+  }
+
+  if (id === 'arnold-press') {
+    eq.machineSeat(false, -.035)
+    const loads = SIDES.map(() => eq.dumbbell())
+    const ramp = (q: number) => { const c = Math.max(0, Math.min(1, q)); return c * c * (3 - 2 * c) }
+    return motion(t => {
+      // Dumbbells start in front of the shoulders, palms toward the face and
+      // elbows forward. The elbows open to the sides while the palms turn
+      // forward, then the press finishes overhead.
+      const turn = ramp(t / .6)
+      const hands = pair(s => [s * (.16 + .14 * turn - .09 * ramp((t - .45) / .55)), 1.21 + .45 * t, .24 - .12 * turn])
+      const poles = pair(s => [s * (.20 + .42 * turn), 1.0 + .17 * turn, .62 - .59 * turn])
+      const angle = Math.PI * turn
+      const result = body.pose([0, .695, 0], -.035, pair(s => [s * .19, .59, .42]), pair(s => [s * .19, .08, .43]), hands, poles,
+        { footRotations, grip: true, gripAxes: pair(s => [s * Math.cos(angle), 0, Math.sin(angle)]) })
+      attach(loads, result.hands)
+    }, { target: [0, .97, .03], height: 2.04 })
   }
 
   if (['push-up', 'feet-elevated-push-up', 'close-grip-push-up', 'pike-push-up'].includes(id)) {

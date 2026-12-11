@@ -111,7 +111,7 @@ export const EXERCISE_ANATOMY: Record<string, MuscleWeights> = {
   'hanging-leg-raise': regions(['abs'], ['obliques', 'forearms', 'lats']),
   'reverse-crunch': regions(['abs'], ['obliques']),
   crunch: regions(['abs'], ['obliques']),
-  // Spartan Workout's exercises: muscles shown on the still athlete, no motion yet.
+  // Spartan Workout's exercises.
   'ab-wheel': regions(['abs'], ['obliques', 'lats', 'frontDelts']),
   'db-side-bend': regions(['obliques'], ['abs', 'lowerBack']),
   'russian-twist': regions(['obliques'], ['abs']),
@@ -125,14 +125,8 @@ export const EXERCISE_ANATOMY: Record<string, MuscleWeights> = {
   'db-lunge': regions(['quads', 'glutes'], ['abductors', 'adductors', 'hams']),
 }
 
-/** Exercises shown on the still athlete with their muscles, without a motion. */
-export const STILL_EXERCISES = new Set([
-  'ab-wheel', 'db-side-bend', 'russian-twist', 'oblique-crunch', 'barbell-shrug', 'db-shrug', 'upright-row',
-  'arnold-press', 'concentration-curl', 'skull-crusher', 'db-lunge',
-])
-
-/** Every other entry has a dedicated motion factory; visual review is tracked separately. */
-export const ANIMATED_EXERCISES = new Set(Object.keys(EXERCISE_ANATOMY).filter((id) => !STILL_EXERCISES.has(id)))
+/** Every entry has a dedicated motion factory; visual review is tracked separately. */
+export const ANIMATED_EXERCISES = new Set(Object.keys(EXERCISE_ANATOMY))
 
 export function exerciseMuscles(id: string): MuscleWeights {
   return { ...EXERCISE_ANATOMY[id] }

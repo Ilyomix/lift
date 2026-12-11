@@ -7,7 +7,7 @@ import { Athlete } from '../src/lib/exerciseModelRig'
 import { ExerciseEquipment } from '../src/lib/exerciseModelEquipment'
 import { createLowerExercise, LOWER_EXERCISES } from '../src/lib/exerciseModelLower'
 
-const asymmetric = new Set(['sissy-squat', 'single-leg-rdl', 'single-leg-calf-raise'])
+const asymmetric = new Set(['sissy-squat', 'single-leg-rdl', 'single-leg-calf-raise', 'russian-twist', 'oblique-crunch', 'db-side-bend'])
 
 test('lower grips keep neutral wrists, exact contacts and symmetric hand frames on the actual rig', async () => {
   const bytes = await readFile(new URL('../public/models/exercise/athlete.glb', import.meta.url))
