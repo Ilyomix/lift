@@ -245,7 +245,8 @@ function concentrationCurl({ body, equipment: e }: ExerciseContext): ExerciseMot
   return {
     camera: [2.65, 1.55, 3.8], target: [0, .72, .2], height: 1.9,
     update(t) {
-      const angle = .16 + 2.12 * t
+      // Stops short of the face: the full arc brought the dumbbell into the head.
+      const angle = .16 + 2.00 * t
       const wrist = elbow.clone().addScaledVector(down, forearm * Math.cos(angle)).addScaledVector(ahead, forearm * Math.sin(angle))
       const result = body.pose(hips, lean, knees, feet, [restingHand, wrist.toArray() as Point], [[-.65, .95, .05], elbow.toArray() as Point], {
         footRotations: footRotation, grip: true, flatHandSides: [true, false],

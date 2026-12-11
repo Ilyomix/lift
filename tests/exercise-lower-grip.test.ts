@@ -50,7 +50,10 @@ test('lower grips keep neutral wrists, exact contacts and symmetric hand frames 
         // Authored frames such as palms-up overhead contacts are a separate
         // contract. Unconstrained grips must not introduce an artificial bend.
         if (!input![6]?.gripDirections) {
-          for (const { elbow, wrist, along } of poses) {
+          for (const [i, { elbow, wrist, along }] of poses.entries()) {
+            // A flat palm laid on the body (the side bend's hand on the hip)
+            // follows its own authored frame, not the forearm.
+            if (input![6]?.flatDirections && (input![6]?.flatHands || input![6]?.flatHandSides?.[i])) continue
             const bend = along.angleTo(wrist.clone().sub(elbow)) * 180 / Math.PI
             assert(bend < 10, `${id}: wrist bent ${bend.toFixed(1)} degrees at ${step / 20}`)
           }

@@ -116,8 +116,9 @@ function buildUpperExercise(id: string, { body, equipment: eq }: ExerciseContext
     const barbell = id === 'bench-press' || id === 'incline-bench-press' || id === 'close-grip-bench-press' ? eq.barbell() : null
     const gripHalf = id === 'close-grip-bench-press' ? BAR_PRESS.close : BAR_PRESS.wide
     const hipY = floor ? 0.18 : 0.62, lean = incline ? -Math.PI / 3 : -Math.PI / 2
-    if (!floor) eq.bench([0, incline ? 0.62 : 0.50, -0.19], incline ? Math.PI / 6 : 0, 1.18)
-    else eq.block([0, 0.018, -0.1], [0.70, 0.035, 1.65], 0, eq.rubber)
+    // Pads sit 1.5–2 cm lower than the body's resting line: a firm pad compresses that little.
+    if (!floor) eq.bench([0, incline ? 0.60 : 0.485, -0.19], incline ? Math.PI / 6 : 0, 1.18)
+    else eq.block([0, 0.018, 0], [0.70, 0.035, 1.9], 0, eq.rubber)
     const loads = barbell ? [] : pullover ? [eq.dumbbell()] : SIDES.map(() => eq.dumbbell())
     if (pullover) loads[0].quaternion.setFromUnitVectors(new Vector3(1, 0, 0), new Vector3(0, 1, 0))
     return motion(t => {
@@ -137,7 +138,8 @@ function buildUpperExercise(id: string, { body, equipment: eq }: ExerciseContext
       else if (barbell) { const low = incline ? BAR_PRESS.lowIncline : id === 'close-grip-bench-press' ? BAR_PRESS.lowClose : BAR_PRESS.low; targets = pair(s => [s * gripHalf, shoulderY + low + (0.48 - low) * t, shoulderZ + BAR_PRESS.z]) }
       else targets = pair(s => [s * (0.33 - 0.12 * t), shoulderY + 0.14 + 0.40 * t, shoulderZ + 0.10])
       const result = body.pose([0, hipY, 0], lean,
-        pair(s => [s * 0.19, floor ? 0.35 : 0.49, 0.42]), pair(s => [s * 0.21, 0.08, floor ? 0.72 : 0.48]), targets,
+        // On the floor, the feet stand on the mat's 3.5 cm top.
+        pair(s => [s * 0.19, floor ? 0.35 : 0.49, 0.42]), pair(s => [s * 0.21, floor ? 0.115 : 0.08, floor ? 0.72 : 0.48]), targets,
         pullover ? pair(s => [s * 0.35, hipY + 0.1, -0.78]) : pair(s => [s * 0.70, shoulderY + 0.03, shoulderZ + 0.15]),
         // Supine fly: longitudinal handles, palms facing one another at the
         // top. A world-X shaft is almost parallel to the open forearm.
@@ -243,7 +245,7 @@ function buildUpperExercise(id: string, { body, equipment: eq }: ExerciseContext
     const grips = SIDES.map(() => eq.handle())
     let load: Group | null = null
     const rowMachine = supported ? eq.supportedRow() : null
-    if (supported) { grips.forEach(grip => { grip.visible = false }) } else if (single) { eq.bench([0.19, 0.5, 0.1]); load = eq.dumbbell(); grips.forEach(grip => { grip.visible = false }) }
+    if (supported) { grips.forEach(grip => { grip.visible = false }) } else if (single) { eq.bench([0.19, 0.44, 0.1]); load = eq.dumbbell(); grips.forEach(grip => { grip.visible = false }) }
     else if (inverted || door) {
       if (inverted) grips.forEach(grip => { grip.visible = false })
       for (const s of SIDES) {
@@ -275,8 +277,11 @@ function buildUpperExercise(id: string, { body, equipment: eq }: ExerciseContext
       let hands = pair(s => [s * 0.25, seated ? 0.92 : 1.20, 0.53 - 0.31 * t])
       if (supported) { hip = [0, 0.98, -0.06]; lean = 0.57; legKnees = pair(s => [s * 0.16, 0.52, -0.2]); legFeet = pair(s => [s * 0.20, 0.18, -0.32]) }
       if (seated) { legKnees = pair(s => [s * 0.20, 0.43, 0.44]); legFeet = pair(s => [s * 0.22, 0.10, 0.765]) }
-      if (single) { hip = [0, 0.82, 0]; lean = 0.95; hands = [[-0.33, 0.60 + 0.36 * t, 0.42 - 0.34 * t], [0.19, 0.56, 0.51]]; legKnees = [[-0.25, 0.48, -0.08], [0.18, 0.60, 0.12]]; legFeet = [[-0.28, 0.08, -0.12], [0.20, 0.53, -0.32]] }
-      if (band) { hip = [0, 0.17, 0]; lean = -0.04; legFeet = pair(s => [s * 0.16, 0.08, 0.89]); legKnees = pair(s => [s * 0.16, 0.18, 0.45]); hands = pair(s => [s * 0.17, 0.52, 0.52 - 0.31 * t]) }
+      // One knee and one hand on a 48 cm bench, back flat: the knee sits on the
+      // pad under the hip and the shin lies along it. With the hips at 82 cm
+      // the kneeling knee hung 13 cm inside the pad.
+      if (single) { hip = [0, 0.95, 0]; lean = 1.36; hands = [[-0.31 - 0.03 * t, 0.50 + 0.40 * t, 0.46 - 0.32 * t], [0.19, 0.505, 0.50]]; legKnees = [[-0.25, 0.48, -0.08], [0.20, 0.30, 0.10]]; legFeet = [[-0.26, 0.08, -0.08], [0.20, 0.545, -0.36]] }
+      if (band) { hip = [0, 0.17, 0]; lean = -0.04; legFeet = pair(s => [s * 0.16, 0.115, 0.89]); legKnees = pair(s => [s * 0.16, 0.18, 0.45]); hands = pair(s => [s * 0.17, 0.52, 0.52 - 0.31 * t]) }
       if (door) { hip = [0, 0.92 + 0.05 * t, -0.073 + 0.143 * t]; lean = -0.23 + 0.20 * t; hands = [[-0.27, hip[1] + 0.10, hip[2] + 0.10], [0.40, 1.28, 0.40]]; legFeet = pair(s => [s * 0.2, 0.08, 0.15]); legKnees = pair(s => [s * .15, .52, .35]); grips[0].visible = false }
       if (inverted) {
         // Heels 71 cm short of the bar: the rigid body pivots on them from
@@ -292,7 +297,7 @@ function buildUpperExercise(id: string, { body, equipment: eq }: ExerciseContext
       const lever = rowMachine?.(t)
       if (lever) hands = lever.targets
       const result = body.pose(hip, lean, legKnees, legFeet, hands,
-        inverted ? pair(s => [s * 0.55, 0.30, -0.40]) : pair(s => [s * (band || single ? 0.35 : 0.65), single ? 0.96 : band ? 0.47 : supported ? 1.14 : seated ? 0.83 : 1.2, -0.23]), { footRotations, grip: true, gripAxes: lever?.axes ?? (inverted ? pronated : single ? pair(() => [0, 0, 1]) : neutral), gripDirections: lever?.directions ?? (inverted ? pair(() => [0, 1, 0]) : door ? pair(() => [0, 0, 1]) : undefined), flatHandSides: single ? [false, true] : undefined, gripTargets: inverted || door || supported })
+        inverted ? pair(s => [s * 0.55, 0.30, -0.40]) : pair(s => [s * (band || single ? 0.35 : 0.65), single ? 0.96 : band ? 0.47 : supported ? 1.14 : seated ? 0.83 : 1.2, -0.23]), { footRotations: single ? [[0, 0, 0], [2.75, 0, 0]] : footRotations, grip: true, gripAxes: lever?.axes ?? (inverted ? pronated : single ? pair(() => [0, 0, 1]) : neutral), gripDirections: lever?.directions ?? (inverted ? pair(() => [0, 1, 0]) : door ? pair(() => [0, 0, 1]) : undefined), flatHandSides: single ? [false, true] : undefined, gripTargets: inverted || door || supported })
       grips.forEach((grip, i) => {
         grip.position.copy(result.hands[i])
         grip.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), gripAxis(i))
@@ -335,7 +340,7 @@ function buildUpperExercise(id: string, { body, equipment: eq }: ExerciseContext
     if (prone) eq.block([0, 0.012, 0.1], [0.85, 0.025, 1.85], 0, eq.rubber)
     const connectors = apart ? [eq.cable([-0.15, 1.4, 0.4], [0.15, 1.4, 0.4])] : cable || band ? SIDES.map(s => eq.cable([s * 0.20, 0.04, 0], [s * 0.3, 1.0, 0])) : []
     return motion(t => {
-      let hip: Point = [0, prone ? 0.17 : rear ? 0.97 : 0.983, 0]
+      let hip: Point = [0, prone ? 0.19 : rear ? 0.97 : 0.983, 0]
       let lean = rear ? 0.90 : prone ? Math.PI / 2 : 0
       const origins = shoulders(hip, lean)
       // Standing raises start 12° out: hanging closer puts the weight in the thigh.
@@ -402,18 +407,32 @@ function buildUpperExercise(id: string, { body, equipment: eq }: ExerciseContext
 
   if (id === 'arnold-press') {
     eq.machineSeat(false, -.035)
+    const elbows = [body.manifest.bones.right, body.manifest.bones.left].map(side => body.root.getObjectByName(side.forearm)!)
     const loads = SIDES.map(() => eq.dumbbell())
     const ramp = (q: number) => { const c = Math.max(0, Math.min(1, q)); return c * c * (3 - 2 * c) }
     return motion(t => {
       // Dumbbells start in front of the shoulders, palms toward the face and
       // elbows forward. The elbows open to the sides while the palms turn
       // forward, then the press finishes overhead.
+      // They start at the upper chest, far enough apart that the inner heads
+      // clear each other and the face.
       const turn = ramp(t / .6)
-      const hands = pair(s => [s * (.16 + .14 * turn - .09 * ramp((t - .45) / .55)), 1.21 + .45 * t, .24 - .12 * turn])
+      const hands = pair(s => [s * (.20 + .12 * turn - .11 * ramp((t - .45) / .55)), 1.13 + .53 * t, .22 - .10 * turn])
       const poles = pair(s => [s * (.20 + .42 * turn), 1.0 + .17 * turn, .62 - .59 * turn])
       const angle = Math.PI * turn
-      const result = body.pose([0, .695, 0], -.035, pair(s => [s * .19, .59, .42]), pair(s => [s * .19, .08, .43]), hands, poles,
-        { footRotations, grip: true, gripAxes: pair(s => [s * Math.cos(angle), 0, Math.sin(angle)]) })
+      const options = { footRotations, grip: true, gripAxes: pair(s => [s * Math.cos(angle), 0, Math.sin(angle)]) }
+      const press = () => body.pose([0, .695, 0], -.035, pair(s => [s * .19, .59, .42]), pair(s => [s * .19, .08, .43]), hands, poles, options)
+      // The palm frame is square to the forearm, so a forearm leaning in or out
+      // tilts the dumbbell. Bring each hand over its elbow so the forearms stay
+      // upright and the dumbbells level, as in the lift.
+      // At the start the elbows point forward and the forearms are already upright.
+      const upright = ramp((t - .15) / .3)
+      const path = hands.map(hand => hand[0])
+      if (upright > 0) for (let pass = 0; pass < 3; pass++) {
+        press()
+        elbows.forEach((elbow, i) => { hands[i][0] = path[i] + (elbow.getWorldPosition(new Vector3()).x - path[i]) * upright })
+      }
+      const result = press()
       attach(loads, result.hands)
     }, { target: [0, .97, .03], height: 2.04 })
   }
